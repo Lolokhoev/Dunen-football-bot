@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>DECISION — калькулятор решений</title>
+<style>
+:root{color-scheme:dark;--bg:#101010;--panel:#1a1a1a;--line:#303030;--gold:#d8b45a;--muted:#aaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f2e9;font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:28px 20px 20px;max-width:980px;margin:auto}h1{font-size:30px;letter-spacing:3px;margin:0;color:var(--gold)}header p{color:var(--muted);margin:7px 0}
+main{max-width:980px;margin:auto;padding:0 16px 40px}.tabs{display:flex;gap:8px;overflow:auto;padding:8px 0 16px}
+button{background:#242424;color:#eee;border:1px solid var(--line);border-radius:10px;padding:11px 15px;font:inherit;cursor:pointer;white-space:nowrap}
+button.active,button.primary{background:var(--gold);color:#151515;border-color:var(--gold);font-weight:650}
+.panel{display:none;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin:0 0 14px}.panel.active{display:block}
+h2{font-size:20px;margin:0 0 16px}h3{font-size:16px;color:var(--gold);margin:20px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+label{display:block;color:var(--muted);font-size:13px}input{display:block;width:100%;margin-top:6px;padding:12px;background:#101010;border:1px solid var(--line);border-radius:9px;color:white;font:inherit}
+.result{margin-top:16px;padding:15px;border-radius:12px;background:#111;border:1px solid #393326}.value{font-size:25px;color:var(--gold);font-weight:700}.muted{color:var(--muted);font-size:13px}
+footer{color:var(--muted);font-size:12px;line-height:1.5;padding:16px}
+</style>
+</head>
+<body>
+<header><h1>DECISION</h1><p>Считай не числа. Принимай правильные решения.</p></header>
+<main>
+<nav class="tabs" aria-label="Разделы">
+<button class="active" data-tab="budget">Бюджет</button><button data-tab="profit">Прибыль</button><button data-tab="compare">Сравнение</button><button data-tab="goal">Накопления</button><button data-tab="time">Время</button>
+</nav>
+<section id="budget" class="panel active"><h2>Личный бюджет</h2><div class="grid">
+<label>Доходы за месяц, ₽<input id="income" type="number" min="0" value="0"></label>
+<label>Расходы за месяц, ₽<input id="expenses" type="number" min="0" value="0"></label>
+<label>План накоплений, ₽<input id="saving" type="number" min="0" value="0"></label></div>
+<div class="result"><div class="muted">Остаток после расходов</div><div class="value" id="balance">0 ₽</div><div class="muted" id="budgetNote"></div></div></section>
+<section id="profit" class="panel"><h2>Расчёт прибыли</h2><div class="grid">
+<label>Цена продажи за единицу, ₽<input id="price" type="number" min="0" value="0"></label>
+<label>Закупка за единицу, ₽<input id="cost" type="number" min="0" value="0"></label>
+<label>Доставка и прочие расходы на единицу, ₽<input id="extra" type="number" min="0" value="0"></label>
+<label>Количество единиц<input id="qty" type="number" min="0" value="1"></label></div>
+<div class="result"><div class="muted">Прибыль с партии</div><div class="value" id="profitValue">0 ₽</div><div class="muted" id="margin"></div></div></section>
+<section id="compare" class="panel"><h2>Сравнение двух вариантов</h2><div class="grid">
+<label>Вариант A — затраты, ₽<input id="aCost" type="number" min="0" value="0"></label><label>Вариант A — выгода, ₽<input id="aGain" type="number" min="0" value="0"></label>
+<label>Вариант B — затраты, ₽<input id="bCost" type="number" min="0" value="0"></label><label>Вариант B — выгода, ₽<input id="bGain" type="number" min="0" value="0"></label></div>
+<div class="result"><div class="muted">Чистый результат A</div><div class="value" id="aNet">0 ₽</div><div class="muted">Чистый результат B</div><div class="value" id="bNet">0 ₽</div><p id="winner"></p></div></section>
+<section id="goal" class="panel"><h2>Цель накоплений</h2><div class="grid">
+<label>Сумма цели, ₽<input id="target" type="number" min="0" value="100000"></label><label>Уже накоплено, ₽<input id="current" type="number" min="0" value="0"></label><label>Откладывать в месяц, ₽<input id="monthly" type="number" min="0" value="5000"></label></div>
+<div class="result"><div class="muted">Осталось накопить</div><div class="value" id="left">100 000 ₽</div><div class="muted" id="months"></div></div></section>
+<section id="time" class="panel"><h2>Стоимость времени</h2><div class="grid">
+<label>Часов в день<input id="hours" type="number" min="0" max="24" value="2"></label><label>Дней в неделю<input id="days" type="number" min="0" max="7" value="5"></label><label>Условная стоимость часа, ₽<input id="hourValue" type="number" min="0" value="300"></label></div>
+<div class="result"><div class="muted">Время за неделю</div><div class="value" id="weekly">10 часов</div><div class="muted" id="timeValue">Условная стоимость: 3 000 ₽ в неделю</div></div></section>
+<footer>Все расчёты выполняются в браузере. Данные не отправляются на сервер. Результаты — ориентир, а не финансовая, юридическая или религиозная консультация. Калькулятор не рекомендует процентные кредиты и не выносит заключений о халяльности сделок.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), num=id=>Math.max(0,Number($(id).value)||0), fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' ₽';
+function calc(){
+let bal=num('income')-num('expenses');$('balance').textContent=fmt(bal);$('budgetNote').textContent=bal>=num('saving')?'План накоплений укладывается в бюджет.':'План накоплений превышает доступный остаток.';
+let p=num('price'),c=num('cost')+num('extra'),q=num('qty'),profit=(p-c)*q;$('profitValue').textContent=fmt(profit);$('margin').textContent=p>0?'Маржа: '+(100*(p-c)/p).toFixed(1)+'% · Наценка: '+(c>0?100*(p-c)/c:0).toFixed(1)+'%':'Введите цену продажи.';
+let a=num('aGain')-num('aCost'),b=num('bGain')-num('bCost');$('aNet').textContent=fmt(a);$('bNet').textContent=fmt(b);$('winner').textContent=a===b?'Оба варианта дают одинаковый результат.':(a>b?'Вариант A':'Вариант B')+' выгоднее по введённым значениям.';
+let left=Math.max(0,num('target')-num('current'));$('left').textContent=fmt(left);$('months').textContent=left===0?'Цель достигнута.':num('monthly')>0?'До цели примерно '+Math.ceil(left/num('monthly'))+' мес.':'Укажите ежемесячный взнос больше нуля.';
+let w=num('hours')*num('days');$('weekly').textContent=w+' часов';$('timeValue').textContent='Условная стоимость: '+fmt(w*num('hourValue'))+' в неделю.';
+}
+document.querySelectorAll('input').forEach(el=>el.addEventListener('input',calc));
+document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===btn));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===btn.dataset.tab));}));
+calc();
+</script>
+</body></html>
