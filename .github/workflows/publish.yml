@@ -1,14 +1,9 @@
-name: DUNEN FOOTBALL — публикация новостей
+name: DUNEN FOOTBALL — публикация новостей и результатов
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "data/seen.json"
-      - "README.md"
   workflow_dispatch:
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17 * * * *"
 
 permissions:
   contents: write
@@ -20,15 +15,10 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Получить код
         uses: actions/checkout@v4
-
-      - name: Обновить рабочую копию до актуальной main
-        run: |
-          git fetch origin main
-          git reset --hard origin/main
 
       - name: Установить Python
         uses: actions/setup-python@v5
@@ -43,15 +33,17 @@ jobs:
       - name: Проверить синтаксис Python
         run: python -m py_compile bot.py
 
-      - name: Проверить редакционные правила и источники
+      - name: Проверить редакционные правила
         run: python -m unittest discover -s tests -v
 
-      - name: Собрать и опубликовать новости
+      - name: Собрать новости и результаты матчей
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          MAX_POSTS_PER_RUN: "4"
-          MAX_AGE_HOURS: "24"
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          MAX_NEWS_POSTS_PER_RUN: "2"
+          MAX_MATCH_POSTS_PER_RUN: "4"
+          MAX_AGE_HOURS: "36"
         run: python bot.py
 
       - name: Сохранить историю публикаций
