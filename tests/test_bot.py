@@ -124,6 +124,22 @@ class BayernScopeTests(unittest.TestCase):
         }
         self.assertFalse(is_bayern_item(item, self.people))
 
+    def test_rejects_ticket_resale_legal_news_about_bayern(self):
+        item = {
+            "title": "Bayern Munich lose court case over ticket resale to Viagogo",
+            "summary": "The dispute concerns commercial ticket trading, not football.",
+            "source_type": "transfer_media",
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
+    def test_rejects_sek_security_incident_even_if_club_name_is_in_title(self):
+        item = {
+            "title": "FC Bayern: SEK operation! Unknown man threatens to set himself on fire",
+            "summary": "Police and emergency services attended an incident near the training ground.",
+            "source_type": "club_official",
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
     def test_rejects_police_and_crime_incident_even_when_bayern_players_are_named(self):
         item = {
             "title": "Police rush to Säbener Strasse after masked man demands to speak with Joshua Kimmich",
