@@ -10,6 +10,9 @@ from bot import (
     BAYERN_TEAM_ID,
     article_body_for_post,
     classify_category,
+    editorial_excerpt,
+    extract_article_image,
+    extract_feed_image,
     configure_channel,
     clean_feed_summary,
     extract_known_people,
@@ -36,6 +39,8 @@ from bot import (
     render_match_post,
     render_match_preview,
     render_news_post,
+    render_news_photo_caption,
+    send_telegram_photo,
     same_event,
     split_text_by_bytes,
     translate_text_to_russian,
@@ -504,7 +509,7 @@ class HighlightlyAdapterTests(unittest.TestCase):
         state = {}
         with patch("bot.highlightly_get", return_value=[
             {"id": 8888, "name": "Bayern München", "type": "club"}
-        ]) as request:
+        ]) as request, patch("bot.write_state") as save:
             team_id = get_highlightly_bayern_team_id("test-key", state)
         self.assertEqual(team_id, 8888)
         self.assertEqual(state["highlightly_team_id"], 8888)
@@ -695,6 +700,102 @@ class MatchReportingTests(unittest.TestCase):
 
 
 
+class PhotoPublishingTests(unittest.TestCase):
+    def test_extracts_image_from_rss_enclosure(self):
+        entry = {
+            "enclosures": [
+                {"href": "https://img.fcbayern.com/news/photo.jpg", "type": "image/jpeg"}
+            ]
+        }
+        image = extract_feed_image(
+            entry,
+            "https://fcbayern.com/news/story",
+            ["fcbayern.com"],
+        )
+        self.assertEqual(image, "https://img.fcbayern.com/news/photo.jpg")
+
+    def test_extracts_image_from_rss_html_summary(self):
+        entry = {
+            "summary": '<p>Story</p><img src="https://img.fcbayern.com/news/cover.webp">'
+        }
+        image = extract_feed_image(
+            entry,
+            "https://fcbayern.com/news/story",
+            ["fcbayern.com"],
+        )
+        self.assertEqual(image, "https://img.fcbayern.com/news/cover.webp")
+
+    def test_rejects_image_from_unapproved_host(self):
+        entry = {
+            "enclosures": [
+                {"href": "https://random.example/ad.jpg", "type": "image/jpeg"}
+            ]
+        }
+        image = extract_feed_image(entry, "https://fcbayern.com/story", ["fcbayern.com"])
+        self.assertEqual(image, "")
+
+    def test_extracts_open_graph_article_image(self):
+        soup = BeautifulSoup(
+            '<meta property="og:image" content="https://img.fcbayern.com/news/hero.jpg">',
+            "html.parser",
+        )
+        image = extract_article_image(soup, "https://fcbayern.com/news/story", ["fcbayern.com"])
+        self.assertEqual(image, "https://img.fcbayern.com/news/hero.jpg")
+
+    def test_rejects_open_graph_image_from_unapproved_host(self):
+        soup = BeautifulSoup(
+            '<meta property="og:image" content="https://tracker.example/pixel.jpg">',
+            "html.parser",
+        )
+        image = extract_article_image(soup, "https://fcbayern.com/news/story", ["fcbayern.com"])
+        self.assertEqual(image, "")
+
+    def test_photo_caption_has_news_body_source_and_photo_credit(self):
+        item = {
+            "title": "Бавария продлила контракт с Джамалом Мусиалой",
+            "source": "FC Bayern",
+            "source_type": "club_official",
+            "category": "Главное",
+            "image_credit": "FC Bayern",
+        }
+        caption = render_news_photo_caption(
+            item,
+            "Клуб подтвердил новое соглашение с футболистом. Контракт рассчитан на несколько сезонов.",
+        )
+        self.assertIn("Бавария продлила контракт", caption)
+        self.assertIn("Клуб подтвердил", caption)
+        self.assertIn("Официальный источник", caption)
+        self.assertIn("Фото: <b>FC Bayern</b>", caption)
+        self.assertLessEqual(len(caption), 1024)
+
+    def test_photo_sender_calls_telegram_send_photo(self):
+        with patch("bot.telegram_api") as api:
+            send_telegram_photo(
+                "token",
+                "@DUNENFOOTBALL",
+                "https://img.fcbayern.com/news/hero.jpg",
+                "<b>Новость</b>",
+            )
+        api.assert_called_once_with(
+            "token",
+            "sendPhoto",
+            {
+                "chat_id": "@DUNENFOOTBALL",
+                "photo": "https://img.fcbayern.com/news/hero.jpg",
+                "caption": "<b>Новость</b>",
+                "parse_mode": "HTML",
+            },
+        )
+
+    def test_editorial_excerpt_stops_at_sentence_boundary(self):
+        excerpt = editorial_excerpt(
+            "The first sentence is short. The second sentence is also short. " + ("Long words " * 100),
+            55,
+        )
+        self.assertTrue(excerpt.startswith("The first sentence"))
+        self.assertTrue(excerpt.endswith("…"))
+        self.assertLessEqual(len(excerpt), 55)
+
 class ChannelBrandingTests(unittest.TestCase):
     def test_already_set_title_and_description_are_treated_as_success(self):
         state = {"channel_branding_applied": False}
@@ -713,7 +814,7 @@ class ChannelBrandingTests(unittest.TestCase):
             if method == "setChatTitle":
                 raise RuntimeError("Telegram setChatTitle (400): chat title is not modified")
             return {"ok": True}
-        with patch("bot.telegram_api", side_effect=fake_api):
+        with patch("bot.telegram_api", side_effect=fake_api), patch("bot.write_state"):
             configure_channel("token", "@DUNENFOOTBALL", state)
         self.assertEqual(calls, ["setChatTitle", "setChatDescription"])
         self.assertTrue(state["channel_branding_applied"])
@@ -754,8 +855,9 @@ class RenderingAndFairnessTests(unittest.TestCase):
             {"source": "BILD", "priority": 1.2, "published": stamp, "title": "B1"},
             {"source": "Romano", "priority": 1.4, "published": stamp, "title": "R1"},
         ]
+        items[2]["published"] = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)
         ordered = interleave_by_source(items)
-        self.assertEqual([row["source"] for row in ordered[:3]], ["Bayern RSS", "Romano", "BILD"])
+        self.assertEqual([row["source"] for row in ordered], ["Bayern RSS", "Romano", "Bayern RSS", "BILD"])
 
 
 if __name__ == "__main__":
