@@ -49,9 +49,14 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
-          MAX_NEWS_POSTS_PER_RUN: "2"
-          MAX_MATCH_POSTS_PER_RUN: "4"
-          MAX_AGE_HOURS: "36"
+          MAX_NEWS_POSTS_PER_RUN: "1"
+          MAX_MATCH_POSTS_PER_RUN: "1"
+          MAX_AGE_HOURS: "72"
+          MAX_NEWS_POSTS_PER_DAY: "2"
+          MAX_TRANSLATION_CHARS_PER_DAY: "4500"
+          MIN_NEWS_INTERVAL_HOURS: "2"
+          API_SEASON: "2026"
+          AUTO_REBRAND_CHANNEL: "true"
         run: python bot.py
 
       - name: Сохранить историю публикаций
@@ -63,7 +68,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/seen.json
+          git add data/bayern_state.json
           if ! git diff --cached --quiet; then
             git commit -m "Update published news history"
             git fetch origin main
