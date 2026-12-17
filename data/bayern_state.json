@@ -10,7 +10,8 @@
     "ФК «Бавария»: Операция спецназа! Неизвестный угрожает поджечь себя — Sport Bild",
     "ФК «Бавария»: Странное заявление Компани о травмированных игроках — он даже не называет имен! — BILD",
     "Становясь сильнее благодаря трудностям: «Бавария» готова к заключительному матчу года против «Вердера» - ФК «Бавария»",
-    "An Widrigkeiten wachsen: Bayern bereit für Jahresabschluss gegen Bremen - FC Bayern"
+    "An Widrigkeiten wachsen: Bayern bereit für Jahresabschluss gegen Bremen - FC Bayern",
+    "Становиться сильнее, несмотря на невзгоды: «Бавария» готова к заключительному матчу года против «Вердера» - ФК «Бавария»"
   ],
   "seen_events": [
     {
@@ -44,6 +45,17 @@
       "category": "Главное",
       "people": [],
       "published": "2026-12-17T15:05:57+00:00"
+    },
+    {
+      "title": "Становиться сильнее, несмотря на невзгоды: «Бавария» готова к заключительному матчу года против «Вердера» - ФК «Бавария»",
+      "source_title": "An Widrigkeiten wachsen: Bayern bereit für Jahresabschluss gegen Bremen - FC Bayern",
+      "summary": "Преодолевая трудности: «Бавария» готова к заключительному матчу года против «Вердера» ФК «Бавария»",
+      "source_summary": "An Widrigkeiten wachsen: Bayern bereit für Jahresabschluss gegen Bremen FC Bayern",
+      "source_language": "de",
+      "source_type": "club_official",
+      "category": "Главное",
+      "people": [],
+      "published": "2026-12-17T15:05:57+00:00"
     }
   ],
   "seen_fixture_ids": [],
@@ -58,7 +70,7 @@
   "news_date": "2026-12-17",
   "translation_date": "2026-12-17",
   "highlightly_date": "2026-12-17",
-  "last_news_published_at": "2026-12-17T22:22:52.637231+00:00",
+  "last_news_published_at": "2026-12-17T22:23:39.350847+00:00",
   "channel_branding_applied": true,
   "last_match_list_poll_at": "2026-12-17T22:07:31.099227+00:00",
   "last_match_detail_poll_at": "",
