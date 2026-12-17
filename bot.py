@@ -854,6 +854,8 @@ LOW_QUALITY_PATTERNS = [
     r"\bpress conference live\b",
     r"\b(?:shop|store|merchandise|replica kit|training wear|buy now|tickets? on sale)\b",
     r"магазин|форма сезона|футболка клуба|билеты в продаже",
+    r"\\b(?:aufstellung|liveticker|live-ticker|ticker)\\b",
+    r"\\b(?:trikot|trikotrahmen|fanartikel|fanshop|limited edition|poster|rahmen)\\b",
     r"прямая трансляция|текстовая трансляция|смотреть онлайн",
     r"^составы команд|^стартовые составы|^расписание матчей",
     r"^календарь матчей|^результаты матчей за день|^обзор тура",
@@ -1085,17 +1087,37 @@ def article_body_for_post(item: dict[str, Any]) -> str:
     if item.get("telegram_full_post"):
         return editorial_excerpt(str(item.get("summary", "")), max_chars)
 
+    title = plain_text(item.get("title", ""))
+    if (
+        item.get("source_type") == "club_official"
+        and item.get("image_url")
+        and re.search(r"\\b(?:galerie|bilder|impressionen|gallery|photos?)\\b", title, re.IGNORECASE)
+    ):
+        item["gallery_post"] = True
+        if re.search(r"\\b(?:abschlusstraining|training|training session)\\b", title, re.IGNORECASE):
+            return "Fotogalerie vom Abschlusstraining der Mannschaft vor dem nächsten Spiel."
+        return "Fotogalerie mit aktuellen Bildern der ersten Mannschaft."
+
     full_text = extract_article_text(item)
     if full_text:
         return editorial_excerpt(full_text, max_chars)
 
-    # A complete RSS excerpt is acceptable; a teaser is never published.
+    # Complete shorter official excerpts can still be useful as breaking news.
     summary = plain_text(item.get("summary", ""))
-    if item.get("summary_incomplete") or len(summary) < 120:
+    min_chars = 80 if item.get("source_type") == "club_official" else 120
+    if item.get("summary_incomplete") or len(summary) < min_chars:
         return ""
     if summary.endswith(("…", "...")):
         return ""
     return editorial_excerpt(summary, max_chars)
+
+
+def minimum_news_body_chars(item: dict[str, Any]) -> int:
+    if item.get("gallery_post"):
+        return 40
+    if item.get("source_type") == "club_official":
+        return 80
+    return 120
 
 
 def make_source_line(item: dict[str, Any], category: str) -> str:
@@ -1408,7 +1430,7 @@ def publish_news(
     translation_count = 0
 
     for raw_item in fresh_items:
-        if sent >= max_posts or article_fetches >= 5:
+        if sent >= max_posts or article_fetches >= 10:
             break
         if is_low_quality(raw_item):
             continue
@@ -1421,7 +1443,7 @@ def publish_news(
 
         article_fetches += 1
         body = article_body_for_post(item)
-        if not body or len(body) < 120:
+        if not body or len(body) < minimum_news_body_chars(item):
             incomplete_count += 1
             log.info("Пропущен неполный материал: %s (%s)", item["title"], item["source"])
             continue
