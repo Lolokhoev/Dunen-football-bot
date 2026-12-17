@@ -538,8 +538,8 @@ class HighlightlyAdapterTests(unittest.TestCase):
                 "name": "Bayern München",
                 "formation": "4-2-3-1",
                 "initialLineup": [
-                    [{"name": "Manuel Neuer", "number": 1, "position": "Goalkeeper"}],
-                    [{"name": "Dayot Upamecano", "number": 2, "position": "Defender"}],
+                    [{"name": "Manuel Neuer", "shirtNumber": 1, "position": "GK"}],
+                    [{"name": "Dayot Upamecano", "jerseyNumber": 2, "position": "DEF"}],
                 ],
                 "substitutes": [{"name": "Jonas Urbig", "number": 40, "position": "Goalkeeper"}],
             },
@@ -555,13 +555,16 @@ class HighlightlyAdapterTests(unittest.TestCase):
         self.assertEqual(len(lineups), 2)
         self.assertEqual(lineups[0]["team"]["id"], BAYERN_TEAM_ID)
         self.assertEqual(lineups[0]["startXI"][0]["player"]["name"], "Manuel Neuer")
+        self.assertEqual(lineups[0]["startXI"][0]["player"]["number"], 1)
+        self.assertEqual(lineups[0]["startXI"][0]["player"]["position"], "GK")
         normalized = normalize_highlightly_match(
             self.sample_highlightly_match("Not started", ""),
             None,
             payload,
         )
         post = render_bayern_lineup_update(normalized)
-        self.assertIn("Мануэль Нойер", post)
+        self.assertIn("Вратарь:", post)
+        self.assertIn("1. Мануэль Нойер", post)
         self.assertNotIn("Грегор Кобель", post)
 
 
