@@ -2388,8 +2388,10 @@ def publish_bayern_matches_highlightly(
             normalized_preview = normalize_highlightly_match(summary)
             if normalized_preview:
                 preview = render_match_preview(normalized_preview, {})
-                if preview and not publish(preview, fixture_id, "превью"):
-                    break
+                if preview:
+                    if not publish(preview, fixture_id, "превью"):
+                        break
+                    continue
 
         # A match close to kickoff becomes active. Its detail endpoint is polled
         # on a separate 10-minute clock; the team schedule itself is only refreshed
@@ -2429,7 +2431,19 @@ def publish_bayern_matches_highlightly(
         detail_state = plain_text((detail.get("state") or {}).get("description", status))
         summary_for_detail = dict(summary)
         if detail_state:
-            summary_for_detail["state"] = {"description": detail_state}
+            summary_for_detail["state"] = detail.get("state") or {"description": detail_state}
+
+        # Keep the cached fixture's state in sync so a completed match is not polled
+        # as an upcoming fixture again after its final report has been sent.
+        for cached_fixture in state.get("cached_bayern_fixtures", []) or []:
+            if str(cached_fixture.get("id", "")) == fixture_id:
+                cached_fixture["state"] = detail.get("state") or cached_fixture.get("state", {})
+                cached_fixture["homeTeam"] = detail.get("homeTeam") or cached_fixture.get("homeTeam", {})
+                cached_fixture["awayTeam"] = detail.get("awayTeam") or cached_fixture.get("awayTeam", {})
+                cached_fixture["league"] = detail.get("league") or cached_fixture.get("league", {})
+                cached_fixture["date"] = detail.get("date") or cached_fixture.get("date", "")
+                break
+
         normalized_detail = normalize_highlightly_match(summary_for_detail, detail)
         if not normalized_detail:
             continue
