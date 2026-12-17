@@ -1,6 +1,7 @@
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 import time
 from pathlib import Path
@@ -30,6 +31,7 @@ from bot import (
     is_highlightly_bayern_match,
     normalize_highlightly_match,
     normalize_highlightly_lineups,
+    publish_bayern_matches_highlightly,
     get_highlightly_bayern_team_id,
     highlightly_matches_for_date,
     lineup_lines,
@@ -409,6 +411,20 @@ class SourceConfigurationTests(unittest.TestCase):
         self.assertIn("Harry Kane", profile["people"])
         self.assertIn("u19", profile["exclude_terms"])
 
+    def test_kicker_bayern_team_feed_is_configured(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
+        kicker = next(row for row in sources if row["name"].startswith("kicker"))
+        self.assertEqual(kicker["url"], "https://newsfeed.kicker.de/team/fc-bayern-muenchen")
+        self.assertIn("kicker.de", kicker["allowed_domains"])
+
+    def test_every_news_source_has_photo_credit_and_image_host_rules(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
+        image_sources = [row for row in sources if row.get("fetcher") != "telegram_public"]
+        self.assertTrue(all(row.get("image_allowed_domains") for row in image_sources))
+        self.assertTrue(all(row.get("image_credit") for row in image_sources))
+
     def test_only_bayern_competitions_are_configured(self):
         root = Path(__file__).resolve().parents[1]
         competitions = json.loads(
@@ -572,6 +588,59 @@ class HighlightlyAdapterTests(unittest.TestCase):
         self.assertIn("Вратарь:", post)
         self.assertIn("1. Мануэль Нойер", post)
         self.assertNotIn("Грегор Кобель", post)
+
+
+class MatchPollingBudgetTests(unittest.TestCase):
+    def test_fresh_empty_match_cache_does_not_spend_highlightly_requests(self):
+        state = {
+            "cached_bayern_fixtures": [],
+            "last_match_list_poll_at": datetime.now(timezone.utc).isoformat(),
+            "highlightly_requests": 4,
+        }
+        competitions = [
+            {"name": "Бундеслига", "aliases": ["Bundesliga"]},
+        ]
+        with patch("bot.get_highlightly_bayern_team_id") as team_lookup, \
+             patch("bot.highlightly_matches_for_date") as match_lookup, \
+             patch("bot.write_state"):
+            result = publish_bayern_matches_highlightly(
+                state, "", "", "test-key", competitions, True
+            )
+        self.assertEqual(result, 0)
+        team_lookup.assert_not_called()
+        match_lookup.assert_not_called()
+        self.assertEqual(state["highlightly_requests"], 4)
+
+    def test_fresh_fixture_cache_skips_full_schedule_refresh(self):
+        future = datetime.now(ZoneInfo("Europe/Berlin")) + timedelta(hours=48)
+        state = {
+            "cached_bayern_fixtures": [{
+                "id": 123,
+                "date": future.isoformat(),
+                "homeTeam": {"name": "Bayern München"},
+                "awayTeam": {"name": "Werder Bremen"},
+                "league": {"name": "Bundesliga"},
+                "state": {"description": "Not started", "score": {"current": ""}},
+            }],
+            "last_match_list_poll_at": datetime.now(timezone.utc).isoformat(),
+            "highlightly_requests": 2,
+            "seen_preview_fixture_ids": [],
+        }
+        competitions = [
+            {"name": "Бундеслига", "aliases": ["Bundesliga"]},
+        ]
+        with patch("bot.get_highlightly_bayern_team_id") as team_lookup, \
+             patch("bot.highlightly_matches_for_date") as match_lookup, \
+             patch("bot.highlightly_get") as detail_lookup, \
+             patch("bot.write_state"):
+            result = publish_bayern_matches_highlightly(
+                state, "", "", "test-key", competitions, True
+            )
+        self.assertEqual(result, 0)
+        team_lookup.assert_not_called()
+        match_lookup.assert_not_called()
+        detail_lookup.assert_not_called()
+        self.assertEqual(state["highlightly_requests"], 2)
 
 
 class MatchReportingTests(unittest.TestCase):
