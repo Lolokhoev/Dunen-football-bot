@@ -1232,6 +1232,15 @@ BAYERN_PLAYER_NAMES_RU = {
     "Tim Binder": "Тим Биндер",
     "Maycon Cardozo": "Майкон Кардозо",
     "Vincent Kompany": "Венсан Компани",
+    "H. Kane": "Харри Кейн",
+    "M. Olise": "Майкл Олисе",
+    "J. Kimmich": "Йозуа Киммих",
+    "J. Musiala": "Джамал Мусиала",
+    "S. Gnabry": "Серж Гнабри",
+    "L. Diaz": "Луис Диас",
+    "D. Upamecano": "Дайо Упамекано",
+    "A. Davies": "Альфонсо Дэвис",
+    "K. Laimer": "Конрад Лаймер",
 }
 
 
