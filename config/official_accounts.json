@@ -1,0 +1,50 @@
+{
+  "club": "FC Bayern München",
+  "official_page": "https://fcbayern.com/en/fans/social-media",
+  "website": "https://fcbayern.com/en/news",
+  "accounts": [
+    {
+      "platform": "X",
+      "url": "https://x.com/FCBayern",
+      "handle": "@FCBayern",
+      "verified_by": "Official FC Bayern social media page"
+    },
+    {
+      "platform": "Instagram",
+      "url": "https://www.instagram.com/fcbayern/",
+      "handle": "@fcbayern",
+      "verified_by": "Official FC Bayern social media page"
+    },
+    {
+      "platform": "Facebook",
+      "url": "https://www.facebook.com/FCBayern",
+      "handle": "FC Bayern",
+      "verified_by": "Official FC Bayern social media page"
+    },
+    {
+      "platform": "YouTube",
+      "url": "https://www.youtube.com/@fcbayern",
+      "handle": "@fcbayern",
+      "verified_by": "Verified official channel"
+    },
+    {
+      "platform": "TikTok",
+      "url": "https://www.tiktok.com/@fcbayern",
+      "handle": "@fcbayern",
+      "verified_by": "Official FC Bayern social media page"
+    },
+    {
+      "platform": "WhatsApp",
+      "url": "https://www.whatsapp.com/channel/0029Va6uRbo9sBICZIhyvZ0w",
+      "handle": "FC Bayern",
+      "verified_by": "Official channel page"
+    },
+    {
+      "platform": "Threads",
+      "url": "https://www.threads.net/@fcbayern",
+      "handle": "@fcbayern",
+      "verified_by": "Official FC Bayern social media page"
+    }
+  ],
+  "automation_note": "The club's official social page is maintained as a source directory. Automatic collection currently uses the official RSS feed; social networks without a free supported read API are not scraped."
+}
