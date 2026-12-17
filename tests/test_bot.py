@@ -4,6 +4,8 @@ from pathlib import Path
 
 from bot import (
     clean_feed_summary,
+    allowed_article_candidates,
+    is_low_quality,
     host_allowed,
     parse_telegram_channel_html,
     source_display_name,
@@ -70,6 +72,10 @@ class FeedCleaningTests(unittest.TestCase):
         _, incomplete = clean_feed_summary("The club announced that the player will...")
         self.assertTrue(incomplete)
 
+    def test_rejects_merchandise_and_fantasy_club_posts(self):
+        self.assertTrue(is_low_quality({"title": "Arsenal store launches new training wear for fans"}))
+        self.assertTrue(is_low_quality({"title": "FPL Focus: How to plan the festive fixtures"}))
+
 
 class SourceFilteringTests(unittest.TestCase):
     def test_domain_allowlist_accepts_official_subdomain(self):
@@ -77,6 +83,17 @@ class SourceFilteringTests(unittest.TestCase):
 
     def test_domain_allowlist_rejects_unrelated_domain(self):
         self.assertFalse(host_allowed("example.com", ["realmadrid.com"]))
+
+    def test_relative_canonical_url_resolves_to_allowed_club_domain(self):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(
+            '<link rel="canonical" href="/news/story"><a href="https://attacker.example/post">bad</a>',
+            "html.parser",
+        )
+        self.assertEqual(
+            allowed_article_candidates(soup, "https://www.realmadrid.com/en/news/", ["realmadrid.com"]),
+            ["https://www.realmadrid.com/news/story"],
+        )
 
     def test_official_subdomain_gets_club_name(self):
         source = {"name": "Official clubs", "domain_labels": {"realmadrid.com": "Официальный сайт «Реал Мадрид»"}}
@@ -291,6 +308,11 @@ class MatchRenderingTests(unittest.TestCase):
     def test_nil_score_blocks_match_post(self):
         match = self.sample_match()
         match["goals"]["home"] = None
+        self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
+
+    def test_goal_events_must_match_each_team_score(self):
+        match = self.sample_match()
+        match["events"][0]["team"]["name"] = "Real Madrid"
         self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
 
 
