@@ -16,12 +16,12 @@
     "priority": 1.15
   },
   {
-    "name": "Sports.ru",
-    "url": "https://www.sports.ru/rss/rubric.xml?s=208",
-    "language": "ru",
+    "name": "Football España",
+    "url": "https://www.football-espana.net/feed",
+    "language": "en",
     "source_type": "media",
-    "region": "Россия и мир",
-    "priority": 1.05
+    "region": "Испания",
+    "priority": 1
   },
   {
     "name": "Soccer.ru",
@@ -88,11 +88,11 @@
     "priority": 1
   },
   {
-    "name": "Ливерпуль (официальный сайт)",
-    "url": "https://www.liverpoolfc.com/?feed=rss2",
+    "name": "The Hindu — Football",
+    "url": "https://www.thehindu.com/sport/football/feeder/default.rss",
     "language": "en",
-    "source_type": "club",
-    "region": "Англия",
-    "priority": 1.05
+    "source_type": "media",
+    "region": "Азия и мировой футбол",
+    "priority": 0.9
   }
 ]
