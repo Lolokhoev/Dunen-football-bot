@@ -1089,18 +1089,21 @@ def render_news_photo_caption(item: dict[str, Any], body: str) -> str:
     category_prefix = {
         "Трансферы": "🔄 ТРАНСФЕРЫ",
         "Состав и травмы": "🏥 КОМАНДА",
-        "Тренерский штаб": "🎙 КОМПАНДА",
+        "Тренерский штаб": "🎙 ТРЕНЕР",
         "Матчи": "🏟 МАТЧ",
         "Главное": "🔴 BAYERN",
     }.get(category, "🔴 BAYERN")
 
+    body_text = plain_text(body)
+    if body_text.lower().startswith(title_text.lower()):
+        body_text = body_text[len(title_text):].lstrip(" \n—–:;,.")
     source_line = make_source_line(item, category)
     credit = html.escape(str(item.get("image_credit") or item.get("source") or ""))
     photo_line = f"Фото: <b>{credit}</b>" if credit else ""
     max_caption = 980
 
     for excerpt_limit in (620, 520, 420, 320, 220):
-        excerpt = editorial_excerpt(body, excerpt_limit)
+        excerpt = editorial_excerpt(body_text, excerpt_limit)
         lines = [
             f"<b>{category_prefix}</b>",
             "",
