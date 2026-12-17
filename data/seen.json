@@ -17,7 +17,9 @@
     "https://sport-express.ru/football/england/news/kanchelskis-raskritikoval-vladelcev-manchester-yunayted-bolnye-lyudi-gnat-ih-v-sheyu-2487443",
     "https://football-italia.net/sarri-atalanta-focus-here-and-now-conference",
     "https://bbc.co.uk/sport/football/articles/cr894483je4eo?at_medium=RSS&at_campaign=rss",
-    "https://championat.com/football/news-6744614-cska-mozhet-kupit-napadayuschego-flamengo-posle-sryva-perehoda-viverosa-kasagrande.html"
+    "https://championat.com/football/news-6744614-cska-mozhet-kupit-napadayuschego-flamengo-posle-sryva-perehoda-viverosa-kasagrande.html",
+    "https://news.google.com/rss/articles/CBMimAFBVV95cUxOVXNTUTFZRzZydUpNQzJQUnFaT3EzOEVZQXB1Q1NPNGx1MEUwTGY2UzRYR19Pa2lLTDk4Q0pYV2dzQmhqQ0o5NmQtQUZ5QTYtNE1zRW85akJHVjFNQldkTmJiR1VTbGJtZlFWRUxMR1Y5UUM5bkZXR1ZjcFFsbEs1NjFFWFZCQkFtQlRCUGx5RHZlTmpTQmg3eg?oc=5",
+    "https://news.google.com/rss/articles/CBMimwFBVV95cUxPdGtmMGtTVXV4N2tMaFV0ZUZBWlMxby1XLTltMVNwb3JfOEpWRVd5MTFqNC15bnI4Q1FVTnM5djJLcjBwcmNReW9lZGt5LUJXN1cyRjdhMzZDY2d3VEFIRHlvYmZaaDl0Tkh2OGtnUjJIdTJ4d2hrOGJyVXNwMW95MEJDRTNlUTNfek4zZTNldG9VOHdiVl82ck80Zw?oc=5"
   ],
   "seen_titles": [
     "«Кто захочет туда ехать?» Ширер — о перспективах «МЮ» в нынешнем сезоне АПЛ",
@@ -37,6 +39,23 @@
     "Канчельскис раскритиковал владельцев «Манчестер Юнайтед»: «Больные люди, гнать их в шею!»",
     "Сарри: «Аталанта сосредоточена на настоящем моменте и на том, чтобы попасть в топ-8 Лиги конференций»",
     "Двум мужчинам предъявлены обвинения в связи с тем, что они якобы угрожали Удоджи из «Тоттенхэма» оружием",
-    "ЦСКА может купить нападающего «Фламенго» после срыва перехода Вивероса — Касагранде"
-  ]
+    "ЦСКА может купить нападающего «Фламенго» после срыва перехода Вивероса — Касагранде",
+    "Цель — завершить 2026 год победой — ФК «Барселона»",
+    "«Ливерпуль» — «Тоттенхэм»: Судейская бригада на матч Премьер-лиги — ФК «Ливерпуль»"
+  ],
+  "seen_events": [
+    {
+      "title": "Цель — завершить 2026 год победой — ФК «Барселона»",
+      "source_type": "club_official",
+      "category": "Главное",
+      "published": "2026-12-17T10:20:59+00:00"
+    },
+    {
+      "title": "«Ливерпуль» — «Тоттенхэм»: Судейская бригада на матч Премьер-лиги — ФК «Ливерпуль»",
+      "source_type": "club_official",
+      "category": "Главное",
+      "published": "2026-12-17T16:51:54+00:00"
+    }
+  ],
+  "seen_fixture_ids": []
 }
