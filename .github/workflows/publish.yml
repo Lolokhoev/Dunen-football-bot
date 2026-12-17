@@ -33,6 +33,9 @@ jobs:
       - name: Установить зависимости
         run: pip install -r requirements.txt
 
+      - name: Проверить редакционный фильтр
+        run: python -m unittest discover -s tests -v
+
       - name: Собрать и опубликовать новости
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
