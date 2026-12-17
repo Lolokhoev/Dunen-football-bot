@@ -16,7 +16,7 @@ from bot import (
 
 class TelegramInsiderFeedTests(unittest.TestCase):
     def test_extracts_only_transfer_posts_without_urls(self):
-        html = b"""
+        html = """
         <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/10">
           <div class="tgme_widget_message">
             <div class="tgme_widget_message_text" dir="auto">
@@ -39,7 +39,7 @@ class TelegramInsiderFeedTests(unittest.TestCase):
             </a>
           </div>
         </div>
-        """
+        """.encode("utf-8")
         source = {
             "name": "Fabrizio Romano",
             "reporter_label": "Фабрицио Романо",
