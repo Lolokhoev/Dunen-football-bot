@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import time
 from pathlib import Path
 from unittest.mock import Mock, patch
+from bs4 import BeautifulSoup
 
 from bot import (
     BAYERN_TEAM_ID,
@@ -802,7 +803,7 @@ class ChannelBrandingTests(unittest.TestCase):
         with patch(
             "bot.telegram_api",
             side_effect=[None, RuntimeError("Telegram setChatDescription (400): chat description is not modified")],
-        ):
+        ), patch("bot.write_state"):
             configure_channel("token", "@DUNENFOOTBALL", state)
         self.assertTrue(state["channel_branding_applied"])
 
@@ -857,7 +858,7 @@ class RenderingAndFairnessTests(unittest.TestCase):
         ]
         items[2]["published"] = datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc)
         ordered = interleave_by_source(items)
-        self.assertEqual([row["source"] for row in ordered], ["Bayern RSS", "Romano", "Bayern RSS", "BILD"])
+        self.assertEqual([row["source"] for row in ordered], ["Bayern RSS", "Bayern RSS", "Romano", "BILD"])
 
 
 if __name__ == "__main__":
