@@ -1,11 +1,13 @@
 {
   "seen_urls": [
     "https://news.google.com/rss/articles/CBMi2AFBVV95cUxOOVJScUxmd19CSHoweEthUVJQd0xNTHQtSVYwTzNGay1maElOSGNHOHN3SzluNEUzT2ItUWtBRW5qbmc0V0UwV2lqaVAteFdBeTJPb044NkJVZFVqRnU5MmZ4QVhZWVBRTXhEM01QSEk5RHJOOUROTXcwakFOaEY2QXlDRFR0QVVLX0xXUmVMdC1rWG5pYWRuOG5LcGhtdGlYbklzcTlsd2YtOG9ueG9IS2I0YXRsOGl5akhSVzFyWTNwSUxXS3l5bi1WVHY4aWdIRjk4VnRGbTE?oc=5",
-    "https://news.google.com/rss/articles/CBMi3AFBVV95cUxPXzBhQTVxX2V0SGF0LTFkSmhQVzF3dnFJd1FZa1Rsb1JVWmVOdWxMOGQ2Z25teDdJZ1FxM0paNGhUOHhjMVJISzMxNndLWFZWd1ZQbVYwb0lKd2pDa0JCVUxzVU1uSTNkVzFTbjhxM1MwN21mbHgxbjZBNmFmc0toVFZWc3hZY285LS1uWGMwajhBRVJIMS15UEtHUHh1MXpwa05DSnk3aWVmbHZmSl9kOE1aOVcwaTRReGt4LW5sYzdaSU5rX0hseUZ5ekd2UU5WWXVNU3U5aHlMZ2xG?oc=5"
+    "https://news.google.com/rss/articles/CBMi3AFBVV95cUxPXzBhQTVxX2V0SGF0LTFkSmhQVzF3dnFJd1FZa1Rsb1JVWmVOdWxMOGQ2Z25teDdJZ1FxM0paNGhUOHhjMVJISzMxNndLWFZWd1ZQbVYwb0lKd2pDa0JCVUxzVU1uSTNkVzFTbjhxM1MwN21mbHgxbjZBNmFmc0toVFZWc3hZY285LS1uWGMwajhBRVJIMS15UEtHUHh1MXpwa05DSnk3aWVmbHZmSl9kOE1aOVcwaTRReGt4LW5sYzdaSU5rX0hseUZ5ekd2UU5WWXVNU3U5aHlMZ2xG?oc=5",
+    "https://news.google.com/rss/articles/CBMi2wFBVV95cUxQaWFqQi1pOXpzNVdySDFJdjFXVG1zOTBuN2RiLVBZT1FINVFqTF9VVklXVmNpOVNJZ0Z5WktMSHhTdjRJcUdMd093Tm83N090ZEZpSl9obnpWeUdGM09QNmhkbm5hU2VveW1Kb09hN0hFVkRGTUxuNXJVZDZ3VHlMM2hXZHgza1hxZVBJVTlUU0llSzFFR2w0RlR1Yk90b0w4SUJacXc3REVTSU5BNzg0bU9ya01taHpjNjlOZldQeXVLLVdqanpJNm9KVWR4M0RkNWtSZFZZZ01paUE?oc=5"
   ],
   "seen_titles": [
     "Решение по делу о торговле билетами: «Бавария» Мюнхен проиграла судебный спор с Viagogo — BILD",
-    "ФК «Бавария»: Операция спецназа! Неизвестный угрожает поджечь себя — Sport Bild"
+    "ФК «Бавария»: Операция спецназа! Неизвестный угрожает поджечь себя — Sport Bild",
+    "ФК «Бавария»: Странное заявление Компани о травмированных игроках — он даже не называет имен! — BILD"
   ],
   "seen_events": [
     {
@@ -21,6 +23,13 @@
       "category": "Главное",
       "people": [],
       "published": "2026-12-17T19:23:16+00:00"
+    },
+    {
+      "title": "ФК «Бавария»: Странное заявление Компани о травмированных игроках — он даже не называет имен! — BILD",
+      "source_type": "transfer_media",
+      "category": "Тренерский штаб",
+      "people": [],
+      "published": "2026-12-17T14:44:47+00:00"
     }
   ],
   "seen_fixture_ids": [],
@@ -29,15 +38,15 @@
   ],
   "seen_lineup_fixture_ids": [],
   "cached_lineups": {},
-  "news_posts_today": 2,
-  "translation_chars": 1369,
+  "news_posts_today": 3,
+  "translation_chars": 2037,
   "highlightly_requests": 8,
   "news_date": "2026-12-17",
   "translation_date": "2026-12-17",
   "highlightly_date": "2026-12-17",
-  "last_news_published_at": "2026-12-17T22:05:06.540427+00:00",
+  "last_news_published_at": "2026-12-17T22:07:30.595674+00:00",
   "channel_branding_applied": true,
-  "last_match_list_poll_at": "2026-12-17T22:05:15.260029+00:00",
+  "last_match_list_poll_at": "2026-12-17T22:07:31.099227+00:00",
   "last_match_detail_poll_at": "",
   "cached_bayern_fixtures": [
     {
