@@ -1,5 +1,4 @@
 {
-  "highlightly_team_id": 8888,
   "seen_urls": [],
   "seen_titles": [],
   "seen_events": [],
@@ -14,5 +13,9 @@
   "translation_date": "2026-12-17",
   "highlightly_date": "",
   "last_news_published_at": "",
-  "channel_branding_applied": true
+  "channel_branding_applied": true,
+  "last_match_list_poll_at": "",
+  "last_match_detail_poll_at": "",
+  "cached_bayern_fixtures": [],
+  "active_bayern_fixture_id": ""
 }
