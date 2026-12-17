@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: bayern-mia-san-mia-publisher-v2
+  group: bayern-mia-san-mia-publisher-v3
   cancel-in-progress: false
 
 jobs:
