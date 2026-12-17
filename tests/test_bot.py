@@ -22,6 +22,8 @@ from bot import (
     get_goal_events,
     host_allowed,
     injury_lines,
+    article_body_for_post,
+    minimum_news_body_chars,
     interleave_by_source,
     is_bayern_fixture,
     is_bayern_item,
@@ -179,6 +181,38 @@ class FeedAndEditorialTests(unittest.TestCase):
     def test_ellipsis_is_marked_incomplete(self):
         _, incomplete = clean_feed_summary("Bayern announced that the player will...")
         self.assertTrue(incomplete)
+
+    def test_rejects_german_lineup_live_ticker_and_merchandise_cards(self):
+        self.assertTrue(is_low_quality({"title": "Aufstellung: FC Bayern vs. Bremen - Bundesliga"}))
+        self.assertTrue(is_low_quality({"title": "Liveticker: FC Bayern vs. Bremen"}))
+        self.assertTrue(is_low_quality({"title": "Trikotrahmen Neuer mit Unterschrift Limited Edition 90x70 cm"}))
+
+    def test_accepts_complete_short_official_bayern_excerpt(self):
+        item = {
+            "source_type": "club_official",
+            "title": "Bayern prepare for the final Bundesliga match",
+            "summary": "The team completed its final training session and the coach expects a demanding match against Bremen.",
+            "summary_incomplete": False,
+            "url": "https://fcbayern.com/news/example",
+        }
+        with patch("bot.extract_article_text", return_value=""):
+            body = article_body_for_post(item)
+        self.assertGreaterEqual(len(body), 80)
+        self.assertLess(len(body), 120)
+        self.assertEqual(minimum_news_body_chars(item), 80)
+
+    def test_official_photo_gallery_can_publish_with_a_short_editorial_caption(self):
+        item = {
+            "source_type": "club_official",
+            "title": "Galerie: Abschlusstraining vor FC Bayern - Bremen",
+            "summary": "",
+            "summary_incomplete": True,
+            "image_url": "https://img.fcbayern.com/news/training.jpg",
+        }
+        body = article_body_for_post(item)
+        self.assertIn("Fotogalerie", body)
+        self.assertTrue(item["gallery_post"])
+        self.assertEqual(minimum_news_body_chars(item), 40)
 
     def test_rejects_shop_and_ticket_cards(self):
         self.assertTrue(is_low_quality({"title": "FC Bayern store launches new training wear"}))
