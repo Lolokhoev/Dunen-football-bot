@@ -5,5 +5,14 @@
   "seen_events": [],
   "seen_fixture_ids": [],
   "seen_preview_fixture_ids": [],
-  "seen_lineup_fixture_ids": []
+  "seen_lineup_fixture_ids": [],
+  "cached_lineups": {},
+  "news_posts_today": 0,
+  "translation_chars": 0,
+  "highlightly_requests": 0,
+  "news_date": "",
+  "translation_date": "",
+  "highlightly_date": "",
+  "last_news_published_at": "",
+  "channel_branding_applied": false
 }
