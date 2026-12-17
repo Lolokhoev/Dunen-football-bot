@@ -1600,6 +1600,18 @@ def render_bayern_lineup_update(match: dict[str, Any]) -> str | None:
         "defender": "Защита",
         "midfielder": "Полузащита",
         "forward": "Атака",
+        "g": "Вратарь",
+        "gk": "Вратарь",
+        "goalie": "Вратарь",
+        "d": "Защита",
+        "def": "Защита",
+        "defender": "Защита",
+        "m": "Полузащита",
+        "mid": "Полузащита",
+        "mf": "Полузащита",
+        "f": "Атака",
+        "fw": "Атака",
+        "att": "Атака",
     }
 
     def player_label(player: dict[str, Any]) -> str:
@@ -1780,8 +1792,8 @@ def normalize_highlightly_lineups(
         starters = [
             {"player": {
                 "name": plain_text(player.get("name", "")),
-                "number": player.get("number"),
-                "position": plain_text(player.get("position", "")),
+                "number": player.get("number", player.get("shirtNumber", player.get("jerseyNumber"))),
+                "position": plain_text(player.get("position", player.get("positionName", ""))),
             }}
             for player in flattened
         ]
