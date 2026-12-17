@@ -260,7 +260,7 @@ LOW_QUALITY_PATTERNS = [
     r"\bline[- ]?ups?\b",
     r"\bfull fixture list\b",
     r"\bmatch schedule\b",
-    r"\bhighlights?:?\s",
+    r"\bhighlights?\b",
     r"\bhow to watch\b",
     r"\bticket information\b",
     r"\bpress conference live\b",
@@ -332,7 +332,7 @@ def news_label(item: dict[str, Any]) -> str:
         return "🏟 ОФИЦИАЛЬНЫЙ САЙТ КЛУБА"
 
     text = (plain_text(item.get("title", "")) + " " + plain_text(item.get("summary", ""))).lower()
-    if re.search(r"\b(rumou?r|rumoured|speculation|speculative)\b|слухи?|неподтвержд[её]н", text):
+    if re.search(r"\b(?:rumou?rs?|rumou?red|speculation|speculative)\b|слухи?|неподтвержд[её]н", text):
         return "⚠️ СЛУХ — НЕ ПОДТВЕРЖДЕНО"
     if re.search(
         r"\b(reportedly|according to|sources say|reports? that|report:)\b|"
