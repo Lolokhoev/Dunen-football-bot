@@ -78,5 +78,6 @@
   "active_bayern_fixture_id": "",
   "match_detail_poll_at_by_fixture": {},
   "lineup_poll_at_by_fixture": {},
-  "channel_branding_version": 2
+  "channel_branding_version": 2,
+  "highlightly_team_id": 134391
 }
