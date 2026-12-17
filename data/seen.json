@@ -19,7 +19,9 @@
     "https://bbc.co.uk/sport/football/articles/cr894483je4eo?at_medium=RSS&at_campaign=rss",
     "https://championat.com/football/news-6744614-cska-mozhet-kupit-napadayuschego-flamengo-posle-sryva-perehoda-viverosa-kasagrande.html",
     "https://news.google.com/rss/articles/CBMimAFBVV95cUxOVXNTUTFZRzZydUpNQzJQUnFaT3EzOEVZQXB1Q1NPNGx1MEUwTGY2UzRYR19Pa2lLTDk4Q0pYV2dzQmhqQ0o5NmQtQUZ5QTYtNE1zRW85akJHVjFNQldkTmJiR1VTbGJtZlFWRUxMR1Y5UUM5bkZXR1ZjcFFsbEs1NjFFWFZCQkFtQlRCUGx5RHZlTmpTQmg3eg?oc=5",
-    "https://news.google.com/rss/articles/CBMimwFBVV95cUxPdGtmMGtTVXV4N2tMaFV0ZUZBWlMxby1XLTltMVNwb3JfOEpWRVd5MTFqNC15bnI4Q1FVTnM5djJLcjBwcmNReW9lZGt5LUJXN1cyRjdhMzZDY2d3VEFIRHlvYmZaaDl0Tkh2OGtnUjJIdTJ4d2hrOGJyVXNwMW95MEJDRTNlUTNfek4zZTNldG9VOHdiVl82ck80Zw?oc=5"
+    "https://news.google.com/rss/articles/CBMimwFBVV95cUxPdGtmMGtTVXV4N2tMaFV0ZUZBWlMxby1XLTltMVNwb3JfOEpWRVd5MTFqNC15bnI4Q1FVTnM5djJLcjBwcmNReW9lZGt5LUJXN1cyRjdhMzZDY2d3VEFIRHlvYmZaaDl0Tkh2OGtnUjJIdTJ4d2hrOGJyVXNwMW95MEJDRTNlUTNfek4zZTNldG9VOHdiVl82ck80Zw?oc=5",
+    "https://news.google.com/rss/articles/CBMikgFBVV95cUxOaEpvMV9yd1ZSVlE3cXJBRll0VG5URGt5SUdlVUIxM0xmaXBKZzE1V0xhMmduc0hFazMtOHRHa1V4SlBtdGc4WWpGUl9nSjE5VXExSFNPYTZTdGJOaDBQRjBUckQ1VmhTTzdpa0E5MzQ4NjZGZS0tSGZ4c2NqT0I0VzRJbXl4TzVRbXZuamVvOEV3dw?oc=5",
+    "https://news.google.com/rss/articles/CBMirAFBVV95cUxNUWFxWG5CVktBeENCbFZMMnhsMVFFdFVoUG5Hc2VVZndWT3hYaGFMSUhnM1h2bXE0cGlEamdJZWEtSjlJSHRTRTR3eS1QT3ZoZ1RxY2MtMGcxcThGMEgyd0tjMEtyc0p4ekxqajJ2VGVMOTZoeU1mTElMSmlZRlRJOGV2V1VBT2tlUExBa3ZjRXk0V2p1ZzRxUHkyQUhWRWQyT01zR1poek1LTGpm?oc=5"
   ],
   "seen_titles": [
     "«Кто захочет туда ехать?» Ширер — о перспективах «МЮ» в нынешнем сезоне АПЛ",
@@ -41,7 +43,9 @@
     "Двум мужчинам предъявлены обвинения в связи с тем, что они якобы угрожали Удоджи из «Тоттенхэма» оружием",
     "ЦСКА может купить нападающего «Фламенго» после срыва перехода Вивероса — Касагранде",
     "Цель — завершить 2026 год победой — ФК «Барселона»",
-    "«Ливерпуль» — «Тоттенхэм»: Судейская бригада на матч Премьер-лиги — ФК «Ливерпуль»"
+    "«Ливерпуль» — «Тоттенхэм»: Судейская бригада на матч Премьер-лиги — ФК «Ливерпуль»",
+    "Когда состоится жеребьевка полуфинала Кубка Карабао 2026/27? — ФК «Манчестер Сити»",
+    "Медицинское заключение по Асенсио — ФК «Реал Мадрид» | Официальный сайт"
   ],
   "seen_events": [
     {
@@ -55,6 +59,18 @@
       "source_type": "club_official",
       "category": "Главное",
       "published": "2026-12-17T16:51:54+00:00"
+    },
+    {
+      "title": "Когда состоится жеребьевка полуфинала Кубка Карабао 2026/27? — ФК «Манчестер Сити»",
+      "source_type": "club_official",
+      "category": "Главное",
+      "published": "2026-12-17T10:00:00+00:00"
+    },
+    {
+      "title": "Медицинское заключение по Асенсио — ФК «Реал Мадрид» | Официальный сайт",
+      "source_type": "club_official",
+      "category": "Главное",
+      "published": "2026-12-17T13:47:00+00:00"
     }
   ],
   "seen_fixture_ids": []
