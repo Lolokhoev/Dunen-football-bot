@@ -470,6 +470,8 @@ LOW_QUALITY_PATTERNS = [
     r"\bhow to watch\b",
     r"\bticket information\b",
     r"\bpress conference live\b",
+    r"\b(?:shop|store|merchandise|replica kit|training wear|buy now|tickets? on sale|fantasy premier league|fpl focus)\b",
+    r"магазин|форма сезона|футболка клуба|билеты в продаже|фэнтези-премьер-лига",
     r"прямая трансляция|текстовая трансляция|смотреть онлайн",
     r"^составы команд|^стартовые составы|^расписание матчей",
     r"^календарь матчей|^результаты матчей за день|^обзор тура",
@@ -917,6 +919,8 @@ def render_goal_events(events: list[dict[str, Any]], expected_goals: int) -> lis
         event for event in events
         if str(event.get("type", "")).lower() == "goal"
         and "missed penalty" not in str(event.get("detail", "")).lower()
+        and "shootout" not in str(event.get("comments", "")).lower()
+        and "shootout" not in str(event.get("detail", "")).lower()
     ]
     if len(goal_events) != expected_goals:
         return None
