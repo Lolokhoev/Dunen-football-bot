@@ -1,23 +1,82 @@
 {
-  "seen_urls": [],
-  "seen_titles": [],
-  "seen_events": [],
+  "seen_urls": [
+    "https://news.google.com/rss/articles/CBMi2AFBVV95cUxOOVJScUxmd19CSHoweEthUVJQd0xNTHQtSVYwTzNGay1maElOSGNHOHN3SzluNEUzT2ItUWtBRW5qbmc0V0UwV2lqaVAteFdBeTJPb044NkJVZFVqRnU5MmZ4QVhZWVBRTXhEM01QSEk5RHJOOUROTXcwakFOaEY2QXlDRFR0QVVLX0xXUmVMdC1rWG5pYWRuOG5LcGhtdGlYbklzcTlsd2YtOG9ueG9IS2I0YXRsOGl5akhSVzFyWTNwSUxXS3l5bi1WVHY4aWdIRjk4VnRGbTE?oc=5",
+    "https://news.google.com/rss/articles/CBMi3AFBVV95cUxPXzBhQTVxX2V0SGF0LTFkSmhQVzF3dnFJd1FZa1Rsb1JVWmVOdWxMOGQ2Z25teDdJZ1FxM0paNGhUOHhjMVJISzMxNndLWFZWd1ZQbVYwb0lKd2pDa0JCVUxzVU1uSTNkVzFTbjhxM1MwN21mbHgxbjZBNmFmc0toVFZWc3hZY285LS1uWGMwajhBRVJIMS15UEtHUHh1MXpwa05DSnk3aWVmbHZmSl9kOE1aOVcwaTRReGt4LW5sYzdaSU5rX0hseUZ5ekd2UU5WWXVNU3U5aHlMZ2xG?oc=5"
+  ],
+  "seen_titles": [
+    "Решение по делу о торговле билетами: «Бавария» Мюнхен проиграла судебный спор с Viagogo — BILD",
+    "ФК «Бавария»: Операция спецназа! Неизвестный угрожает поджечь себя — Sport Bild"
+  ],
+  "seen_events": [
+    {
+      "title": "Решение по делу о торговле билетами: «Бавария» Мюнхен проиграла судебный спор с Viagogo — BILD",
+      "source_type": "transfer_media",
+      "category": "Главное",
+      "people": [],
+      "published": "2026-12-17T21:28:45+00:00"
+    },
+    {
+      "title": "ФК «Бавария»: Операция спецназа! Неизвестный угрожает поджечь себя — Sport Bild",
+      "source_type": "transfer_media",
+      "category": "Главное",
+      "people": [],
+      "published": "2026-12-17T19:23:16+00:00"
+    }
+  ],
   "seen_fixture_ids": [],
-  "seen_preview_fixture_ids": [],
+  "seen_preview_fixture_ids": [
+    "1340544491"
+  ],
   "seen_lineup_fixture_ids": [],
   "cached_lineups": {},
-  "news_posts_today": 0,
-  "translation_chars": 0,
-  "highlightly_requests": 0,
+  "news_posts_today": 2,
+  "translation_chars": 1369,
+  "highlightly_requests": 8,
   "news_date": "2026-12-17",
   "translation_date": "2026-12-17",
-  "highlightly_date": "",
-  "last_news_published_at": "",
+  "highlightly_date": "2026-12-17",
+  "last_news_published_at": "2026-12-17T22:05:06.540427+00:00",
   "channel_branding_applied": true,
-  "last_match_list_poll_at": "",
+  "last_match_list_poll_at": "2026-12-17T22:05:15.260029+00:00",
   "last_match_detail_poll_at": "",
-  "cached_bayern_fixtures": [],
+  "cached_bayern_fixtures": [
+    {
+      "id": 1340544491,
+      "round": "Regular Season - 14",
+      "date": "2026-12-18T19:30:00.000Z",
+      "country": {
+        "code": "DE",
+        "name": "Germany",
+        "logo": "https://highlightly.net/soccer/images/countries/DE.svg"
+      },
+      "state": {
+        "clock": null,
+        "score": {
+          "current": null,
+          "penalties": null
+        },
+        "description": "Not started"
+      },
+      "awayTeam": {
+        "id": 138646,
+        "logo": "https://highlightly.net/soccer/images/teams/138646.png",
+        "name": "Werder Bremen"
+      },
+      "homeTeam": {
+        "id": 134391,
+        "logo": "https://highlightly.net/soccer/images/teams/134391.png",
+        "name": "Bayern Munich"
+      },
+      "league": {
+        "id": 67162,
+        "logo": "https://highlightly.net/soccer/images/leagues/67162.png",
+        "name": "Bundesliga",
+        "season": 2026
+      }
+    }
+  ],
   "active_bayern_fixture_id": "",
   "match_detail_poll_at_by_fixture": {},
-  "lineup_poll_at_by_fixture": {}
+  "lineup_poll_at_by_fixture": {},
+  "channel_branding_version": 2
 }
