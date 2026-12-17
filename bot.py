@@ -403,7 +403,7 @@ def is_low_quality(item: dict[str, Any]) -> bool:
 CATEGORY_RULES: list[tuple[str, str]] = [
     (
         "Трансферы",
-        r"\btransfer(?:s| window)?\b|\bsign(?:s|ed|ing)?\b|\bloan\b|\bbid\b|\bmove for\b|\bdeal\b|"
+        r"\btransfer(?:s| window)?\b|\bsign(?:s|ed|ing)?\b|\bcontract\b|\bagreement\b|\bloan\b|\bbid\b|\bmove for\b|\bdeal\b|"
         r"трансфер|переход|аренд[аыуе]|подписал|переговоры|предложени[ея]|интересуется|покинет клуб|контракт|соглашение",
     ),
     (
