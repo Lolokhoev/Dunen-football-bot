@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: bayern-mia-san-mia-publisher
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -115,29 +115,34 @@ jobs:
               value.update(current.get(field, {}) or {})
               merged[field] = value
 
-          counter_fields = (
-              "news_posts_today",
-              "translation_chars",
-              "highlightly_requests",
-          )
-          for field in counter_fields:
+          counter_fields = {
+              "news_posts_today": "news_date",
+              "translation_chars": "translation_date",
+              "highlightly_requests": "highlightly_date",
+          }
+          for field, date_field in counter_fields.items():
+              target_date = max(
+                  str(source.get(date_field, "") or "")
+                  for source in (baseline, remote, current)
+              )
               candidates = []
               for source in (baseline, remote, current):
+                  if str(source.get(date_field, "") or "") != target_date:
+                      candidates.append(0)
+                      continue
                   try:
                       candidates.append(int(source.get(field, 0) or 0))
                   except (TypeError, ValueError):
                       candidates.append(0)
               base, remote_value, current_value = candidates
               merged[field] = base + max(remote_value - base, current_value - base, 0)
+              merged[date_field] = target_date
 
-          for field in (
-              "news_date",
-              "translation_date",
-              "highlightly_date",
-              "last_news_published_at",
-          ):
-              values = [str(source.get(field, "") or "") for source in (remote, current)]
-              merged[field] = max(values) if values else ""
+          published_values = [
+              str(source.get("last_news_published_at", "") or "")
+              for source in (remote, current)
+          ]
+          merged["last_news_published_at"] = max(published_values) if published_values else ""
 
           merged["channel_branding_applied"] = bool(
               baseline.get("channel_branding_applied")
