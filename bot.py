@@ -295,7 +295,8 @@ def canonical_url(value: str) -> str:
 
 
 def normalized_text(value: str) -> str:
-    return re.sub(r"[^a-zа-яё0-9]+", " ", plain_text(value).lower()).strip()
+    text = plain_text(value).lower().translate(str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"}))
+    return re.sub(r"[^a-zа-яё0-9]+", " ", text).strip()
 
 
 def normal_host(value: str) -> str:
