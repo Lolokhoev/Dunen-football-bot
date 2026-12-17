@@ -991,7 +991,7 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
     }.get(status, "Завершён")
 
     lines = [
-        f"<b>{html.escape(home_name)} {home_score}:{away_score} {html.escape(away_name)}</b>",
+        f"<b>{html.escape(home_name)} {home_score}-{away_score} {html.escape(away_name)}</b>",
         "",
         html.escape(competition + " · " + status_label),
     ]
@@ -1029,7 +1029,7 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
     if len(message) > MAX_TELEGRAM_CHARS:
         # Keep the score, full goal list and starting XIs. Omit substitute lists first.
         compact = [
-            f"<b>{html.escape(home_name)} {home_score}:{away_score} {html.escape(away_name)}</b>",
+            f"<b>{html.escape(home_name)} {home_score}-{away_score} {html.escape(away_name)}</b>",
             "",
             html.escape(competition + " · " + status_label),
         ]
