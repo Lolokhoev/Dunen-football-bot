@@ -1145,13 +1145,14 @@ def telegram_api(token: str, method: str, payload: dict[str, Any]) -> dict[str, 
 def configure_channel(token: str, chat_id: str, state: dict[str, Any]) -> None:
     if os.getenv("AUTO_REBRAND_CHANNEL", "true").lower() != "true":
         return
-    if state.get("channel_branding_applied"):
+    if int(state.get("channel_branding_version", 0) or 0) >= 2:
         return
 
     title = "BAYERN MÜNCHEN | MIA SAN MIA"
     description = (
-        "Всё о «Баварии»: официальные новости, матчи, состав, травмы и трансферы. "
-        "Факты отделены от слухов. Без посторонних клубов."
+        "Независимое русскоязычное фан-медиа о «Баварии». "
+        "Срочные новости, трансферы, фото, матчи и составы. "
+        "Слухи отделяем от подтверждённых фактов. Не является официальным каналом FC Bayern."
     )
     try:
         for method, payload in (
@@ -1168,8 +1169,9 @@ def configure_channel(token: str, chat_id: str, state: dict[str, Any]) -> None:
                 raise
 
         state["channel_branding_applied"] = True
+        state["channel_branding_version"] = 2
         write_state(state)
-        log.info("Название и описание Telegram-канала установлены.")
+        log.info("Название и описание фан-канала установлены (версия оформления 2).")
     except (requests.RequestException, RuntimeError, ValueError) as exc:
         log.warning("Не удалось автоматически обновить название/описание канала: %s", exc)
 
