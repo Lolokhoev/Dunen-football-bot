@@ -120,13 +120,35 @@ jobs:
                           values.append(value)
               merged[field] = values[-2500:]
 
-          map_fields = ("cached_lineups",)
+          map_fields = (
+              "cached_lineups",
+              "match_detail_poll_at_by_fixture",
+              "lineup_poll_at_by_fixture",
+          )
           for field in map_fields:
               value = {}
               value.update(baseline.get(field, {}) or {})
               value.update(remote.get(field, {}) or {})
               value.update(current.get(field, {}) or {})
               merged[field] = value
+
+          fixtures = {}
+          for source in (baseline, remote, current):
+              for fixture in source.get("cached_bayern_fixtures", []) or []:
+                  if isinstance(fixture, dict) and fixture.get("id") is not None:
+                      fixtures[str(fixture["id"])] = fixture
+          merged["cached_bayern_fixtures"] = list(fixtures.values())[-50:]
+
+          match_list_polls = [
+              str(source.get("last_match_list_poll_at", "") or "")
+              for source in (remote, current)
+          ]
+          merged["last_match_list_poll_at"] = max(match_list_polls) if match_list_polls else ""
+          merged["active_bayern_fixture_id"] = (
+              current.get("active_bayern_fixture_id")
+              or remote.get("active_bayern_fixture_id")
+              or ""
+          )
 
           counter_fields = {
               "news_posts_today": "news_date",
