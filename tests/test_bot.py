@@ -273,7 +273,7 @@ class MatchRenderingTests(unittest.TestCase):
             ],
         )
         self.assertIsNotNone(post)
-        self.assertIn("<b>Барселона 1:2 Реал Мадрид</b>", post)
+        self.assertIn("<b>Барселона 1-2 Реал Мадрид</b>", post)
         self.assertIn("25′ Robert Lewandowski — голевая передача: Lamine Yamal", post)
         self.assertIn("82+2′ Kylian Mbappe (пенальти)", post)
         self.assertIn("Составы:", post)
