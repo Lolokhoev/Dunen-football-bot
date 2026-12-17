@@ -2,21 +2,97 @@
   {
     "name": "Чемпионат",
     "url": "https://www.championat.com/rss/news/football/",
-    "language": "ru"
+    "language": "ru",
+    "source_type": "media",
+    "region": "Россия и мир",
+    "priority": 1.15
   },
   {
     "name": "Спорт-Экспресс",
     "url": "https://www.sport-express.ru/services/materials/news/football/se/",
-    "language": "ru"
+    "language": "ru",
+    "source_type": "media",
+    "region": "Россия и мир",
+    "priority": 1.15
+  },
+  {
+    "name": "Sports.ru",
+    "url": "https://www.sports.ru/rss/rubric.xml?s=208",
+    "language": "ru",
+    "source_type": "media",
+    "region": "Россия и мир",
+    "priority": 1.05
+  },
+  {
+    "name": "Soccer.ru",
+    "url": "https://www.soccer.ru/rss.xml",
+    "language": "ru",
+    "source_type": "media",
+    "region": "Россия и мир",
+    "priority": 1
+  },
+  {
+    "name": "Евро-Футбол",
+    "url": "https://www.euro-football.ru/feed",
+    "language": "ru",
+    "source_type": "media",
+    "region": "Россия и мир",
+    "priority": 1
+  },
+  {
+    "name": "Sportbox",
+    "url": "https://news.sportbox.ru/taxonomy/term/118/0/feed",
+    "language": "ru",
+    "source_type": "media",
+    "region": "Россия и мир",
+    "priority": 1
   },
   {
     "name": "BBC Sport",
     "url": "https://feeds.bbci.co.uk/sport/football/rss.xml",
-    "language": "en"
+    "language": "en",
+    "source_type": "media",
+    "region": "Мировой футбол",
+    "priority": 1.2
   },
   {
     "name": "Sky Sports",
-    "url": "https://www.skysports.com/rss/12040",
-    "language": "en"
+    "url": "https://www.skysports.com/rss/11095",
+    "language": "en",
+    "source_type": "media",
+    "region": "Мировой футбол",
+    "priority": 1.1
+  },
+  {
+    "name": "The Guardian",
+    "url": "https://www.theguardian.com/football/rss",
+    "language": "en",
+    "source_type": "media",
+    "region": "Мировой футбол",
+    "priority": 1.1
+  },
+  {
+    "name": "Transfermarkt",
+    "url": "https://www.transfermarkt.co.uk/rss/news",
+    "language": "en",
+    "source_type": "media",
+    "region": "Трансферы и клубы",
+    "priority": 1
+  },
+  {
+    "name": "Football Italia",
+    "url": "https://football-italia.net/feed/",
+    "language": "en",
+    "source_type": "media",
+    "region": "Италия",
+    "priority": 1
+  },
+  {
+    "name": "Ливерпуль (официальный сайт)",
+    "url": "https://www.liverpoolfc.com/?feed=rss2",
+    "language": "en",
+    "source_type": "club",
+    "region": "Англия",
+    "priority": 1.05
   }
 ]
