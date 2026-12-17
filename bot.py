@@ -1091,10 +1091,10 @@ def article_body_for_post(item: dict[str, Any]) -> str:
     if (
         item.get("source_type") == "club_official"
         and item.get("image_url")
-        and re.search(r"\\b(?:galerie|bilder|impressionen|gallery|photos?)\\b", title, re.IGNORECASE)
+        and re.search(r"\b(?:galerie|bilder|impressionen|gallery|photos?)\b", title, re.IGNORECASE)
     ):
         item["gallery_post"] = True
-        if re.search(r"\\b(?:abschlusstraining|training|training session)\\b", title, re.IGNORECASE):
+        if re.search(r"\b(?:abschlusstraining|training|training session)\b", title, re.IGNORECASE):
             return "Fotogalerie vom Abschlusstraining der Mannschaft vor dem nächsten Spiel."
         return "Fotogalerie mit aktuellen Bildern der ersten Mannschaft."
 
