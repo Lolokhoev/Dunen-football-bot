@@ -1235,6 +1235,7 @@ def read_state() -> dict[str, Any]:
         "highlightly_date": "",
         "highlightly_requests": 0,
         "channel_branding_applied": False,
+        "channel_branding_version": 0,
     }
     try:
         data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
