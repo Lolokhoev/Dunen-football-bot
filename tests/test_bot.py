@@ -686,7 +686,7 @@ class MatchReportingTests(unittest.TestCase):
     def test_bayern_lineup_update_contains_only_bayern_players(self):
         post = render_bayern_lineup_update(self.sample_match())
         self.assertIsNotNone(post)
-        self.assertIn("Состав «Баварии»", post)
+        self.assertIn("Стартовый состав «Баварии»", post)
         self.assertIn("Мануэль Нойер", post)
         self.assertNotIn("Грегор Кобель", post)
 
