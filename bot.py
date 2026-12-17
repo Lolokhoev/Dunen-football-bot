@@ -25,28 +25,35 @@ from urllib3.util.retry import Retry
 
 ROOT = Path(__file__).resolve().parent
 SOURCES_FILE = ROOT / "config" / "sources.json"
+PEOPLE_FILE = ROOT / "config" / "bayern_people.json"
 COMPETITIONS_FILE = ROOT / "config" / "match_competitions.json"
-STATE_FILE = ROOT / "data" / "seen.json"
+CHANNEL_FILE = ROOT / "config" / "channel.json"
+STATE_FILE = ROOT / "data" / "bayern_state.json"
 
-USER_AGENT = "DUNEN-FOOTBALL/3.0 (+https://github.com/Lolokhoev/Dunen-football-bot)"
+USER_AGENT = "BAYERN-MIA-SAN-MIA/4.0 (+https://github.com/Lolokhoev/Dunen-football-bot)"
 TRANSLATE_URL = "https://api.mymemory.translated.net/get"
-TELEGRAM_URL = "https://api.telegram.org/bot{token}/sendMessage"
+TELEGRAM_URL = "https://api.telegram.org/bot{token}/{method}"
 API_FOOTBALL_URL = "https://v3.football.api-sports.io"
 
-DEFAULT_MAX_AGE_HOURS = 36
-DEFAULT_MAX_NEWS_POSTS = 2
-DEFAULT_MAX_MATCH_POSTS = 4
-MAX_ITEMS_PER_FEED = 80
-MAX_STATE_ITEMS = 3000
-MAX_TELEGRAM_CHARS = 3900
-TIMEZONE_NAME = "Europe/Amsterdam"
+DEFAULT_MAX_AGE_HOURS = 72
+DEFAULT_MAX_NEWS_POSTS = 1
+DEFAULT_MAX_NEWS_POSTS_PER_DAY = 2
+DEFAULT_MAX_MATCH_POSTS = 1
+DEFAULT_MAX_TRANSLATION_CHARS_PER_DAY = 4500
+MAX_ITEMS_PER_FEED = 60
+MAX_STATE_ITEMS = 2500
+MAX_TELEGRAM_CHARS = 3800
+MAX_SOURCE_BODY_CHARS = 2600
+MAX_TRANSLATION_CHUNK_BYTES = 440
+TIMEZONE_NAME = "Europe/Berlin"
 FINAL_STATUSES = {"FT", "AET", "PEN"}
+BAYERN_TEAM_ID = 157
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
-log = logging.getLogger("dunen-football")
+log = logging.getLogger("bayern-mia-san-mia")
 
 HTTP = requests.Session()
 RETRY = Retry(
@@ -74,6 +81,14 @@ class TextExtractor(HTMLParser):
         return " ".join(self.parts)
 
 
+def load_json(path: Path, default: Any) -> Any:
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
 def plain_text(value: Any) -> str:
     if not value:
         return ""
@@ -86,22 +101,31 @@ def plain_text(value: Any) -> str:
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
+def html_to_paragraphs(value: str) -> list[str]:
+    soup = BeautifulSoup(value or "", "html.parser")
+    for node in soup.select("script, style, nav, footer, aside, header, form, button, noscript"):
+        node.decompose()
+    paragraphs: list[str] = []
+    for node in soup.select("p, h2, h3, li, blockquote"):
+        text = plain_text(node.get_text(" ", strip=True))
+        if text and (not paragraphs or text != paragraphs[-1]):
+            paragraphs.append(text)
+    if not paragraphs:
+        fallback = plain_text(soup.get_text(" ", strip=True))
+        if fallback:
+            paragraphs = [fallback]
+    return paragraphs
+
+
 def clean_feed_summary(value: Any) -> tuple[str, bool]:
     raw = plain_text(value)
     if not raw:
         return "", True
-
-    incomplete_markers = (
-        "read more",
-        "continue reading",
-        "read the full story",
-        "читать дальше",
-        "читайте далее",
-        "подробнее",
-        "далее",
-        "full story",
+    markers = (
+        "read more", "continue reading", "read the full story",
+        "читать дальше", "читайте далее", "подробнее", "далее", "full story",
     )
-    was_incomplete = any(marker in raw.lower() for marker in incomplete_markers)
+    incomplete = any(marker in raw.lower() for marker in markers)
     cleaned = re.sub(
         r"\s*(?:read more|continue reading|read the full story|читать дальше|читайте далее|подробнее|далее)\s*[»›→>]*\s*$",
         "",
@@ -109,47 +133,150 @@ def clean_feed_summary(value: Any) -> tuple[str, bool]:
         flags=re.IGNORECASE,
     ).strip()
     if cleaned.endswith(("…", "...")):
-        was_incomplete = True
-    return cleaned, was_incomplete
+        incomplete = True
+    return cleaned, incomplete
 
 
 def looks_russian(text: str) -> bool:
     letters = [char for char in text if char.isalpha()]
-    if not letters:
+    if len(letters) < 12:
         return False
     cyrillic = sum("\u0400" <= char <= "\u04ff" for char in letters)
-    return cyrillic / len(letters) >= 0.22
+    return cyrillic / len(letters) >= 0.30
 
 
-def translate_to_russian(title: str, summary: str) -> tuple[str, str] | None:
-    original = title + ("\n" + summary if summary else "")
-    try:
-        response = HTTP.get(
-            TRANSLATE_URL,
-            params={"q": original[:4500], "langpair": "en|ru"},
-            headers={"User-Agent": USER_AGENT},
-            timeout=(8, 18),
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if int(payload.get("responseStatus", 0)) != 200:
-            log.warning("Сервис перевода вернул ошибку: %s", payload.get("responseDetails"))
+def source_language_code(language: str) -> str | None:
+    mapping = {"de": "de", "en": "en", "ru": "ru"}
+    return mapping.get(str(language).lower())
+
+
+def split_text_by_bytes(value: str, max_bytes: int = MAX_TRANSLATION_CHUNK_BYTES) -> list[str]:
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", value) if part.strip()]
+    chunks: list[str] = []
+
+    for paragraph in paragraphs:
+        words = paragraph.split()
+        current = ""
+        for word in words:
+            candidate = word if not current else current + " " + word
+            if len(candidate.encode("utf-8")) <= max_bytes:
+                current = candidate
+                continue
+            if current:
+                chunks.append(current)
+                current = ""
+            # Split exceptionally long tokens without breaking UTF-8 characters.
+            if len(word.encode("utf-8")) > max_bytes:
+                piece = ""
+                for char in word:
+                    if len((piece + char).encode("utf-8")) > max_bytes:
+                        chunks.append(piece)
+                        piece = char
+                    else:
+                        piece += char
+                current = piece
+            else:
+                current = word
+        if current:
+            chunks.append(current)
+
+    return chunks
+
+
+def translate_text_to_russian(
+    value: str,
+    language: str,
+    state: dict[str, Any],
+    contact_email: str = "",
+) -> str | None:
+    text_value = value.strip()
+    if not text_value:
+        return ""
+    if looks_russian(text_value) or language == "ru":
+        return text_value
+
+    lang_code = source_language_code(language)
+    if not lang_code:
+        log.warning("Неизвестный язык материала: %s", language)
+        return None
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    if state.get("translation_date") != today:
+        state["translation_date"] = today
+        state["translation_chars"] = 0
+
+    limit = max(
+        500,
+        int(os.getenv("MAX_TRANSLATION_CHARS_PER_DAY", DEFAULT_MAX_TRANSLATION_CHARS_PER_DAY)),
+    )
+    chunks = split_text_by_bytes(text_value)
+    translated_chunks: list[str] = []
+
+    for chunk in chunks:
+        cost = len(chunk.encode("utf-8"))
+        used = int(state.get("translation_chars", 0))
+        if used + cost > limit:
+            log.warning(
+                "Достигнут внутренний лимит перевода MyMemory (%d/%d символов); материал пропущен.",
+                used,
+                limit,
+            )
             return None
+
+        params = {"q": chunk, "langpair": f"{lang_code}|ru", "mt": "1"}
+        if contact_email:
+            params["de"] = contact_email
+
+        try:
+            response = HTTP.get(
+                TRANSLATE_URL,
+                params=params,
+                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                timeout=(8, 18),
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            log.warning("MyMemory временно недоступен: %s", exc)
+            return None
+
+        if int(payload.get("responseStatus", 0)) != 200:
+            log.warning("MyMemory отказал в переводе: %s", payload.get("responseDetails"))
+            return None
+
         translated = html.unescape(
             str(payload.get("responseData", {}).get("translatedText", ""))
         ).strip()
-        if not translated or not looks_russian(translated):
-            log.warning("Перевод не распознан как русский; материал пропущен.")
+        if not translated:
             return None
-        chunks = translated.split("\n", 1)
-        translated_title = plain_text(chunks[0])
-        translated_summary, _ = clean_feed_summary(chunks[1] if len(chunks) > 1 else "")
-        if not translated_title:
-            return None
-        return translated_title, translated_summary
-    except (requests.RequestException, ValueError, TypeError) as exc:
-        log.warning("Перевод временно недоступен: %s", exc)
+        translated_chunks.append(plain_text(translated))
+        state["translation_chars"] = used + cost
+        time.sleep(0.35)
+
+    result = "\n\n".join(chunk for chunk in translated_chunks if chunk).strip()
+    if not result or not looks_russian(result):
+        log.warning("Перевод MyMemory не прошёл проверку русского текста.")
         return None
+    return result
+
+
+def translate_story(
+    item: dict[str, Any],
+    body: str,
+    state: dict[str, Any],
+) -> tuple[str, str] | None:
+    language = str(item.get("language", "en")).lower()
+    if language == "ru":
+        return plain_text(item["title"]), body.strip()
+
+    email = os.getenv("MYMEMORY_CONTACT_EMAIL", "").strip()
+    title_ru = translate_text_to_russian(plain_text(item["title"]), language, state, email)
+    if not title_ru:
+        return None
+    body_ru = translate_text_to_russian(body, language, state, email)
+    if not body_ru:
+        return None
+    return title_ru, body_ru
 
 
 def canonical_url(value: str) -> str:
@@ -160,52 +287,113 @@ def canonical_url(value: str) -> str:
         (key, val)
         for key, val in parse_qsl(parts.query, keep_blank_values=True)
         if not key.lower().startswith("utm_")
-        and key.lower() not in {"fbclid", "gclid", "ocid"}
+        and key.lower() not in {"fbclid", "gclid", "ocid", "ref"}
     ]
     host = (parts.hostname or "").lower().removeprefix("www.")
     path = parts.path.rstrip("/")
     return urlunsplit((parts.scheme.lower() or "https", host, path, urlencode(query), ""))
 
 
-def normalized_title(value: str) -> str:
-    return re.sub(r"[^a-zа-яё0-9]+", " ", value.lower()).strip()
+def normalized_text(value: str) -> str:
+    return re.sub(r"[^a-zа-яё0-9]+", " ", plain_text(value).lower()).strip()
+
+
+def normal_host(value: str) -> str:
+    return (urlsplit(value).hostname or "").lower().removeprefix("www.")
+
+
+def host_allowed(host: str, allowed: list[str]) -> bool:
+    host = host.lower().removeprefix("www.")
+    return any(host == domain or host.endswith("." + domain) for domain in allowed)
+
+
+def get_bayern_people() -> dict[str, Any]:
+    return load_json(PEOPLE_FILE, {"club_terms": ["FC Bayern","Bayern München"], "people": [], "exclude_terms": []})
+
+
+def matches_any_term(text: str, terms: list[str]) -> bool:
+    lower = plain_text(text).lower()
+    for term in sorted((str(x) for x in terms if x), key=len, reverse=True):
+        pattern = r"(?<![a-zа-яё0-9])" + re.escape(term.lower()) + r"(?![a-zа-яё0-9])"
+        if re.search(pattern, lower, flags=re.IGNORECASE):
+            return True
+    return False
+
+
+def is_bayern_relevant(text: str, people: dict[str, Any] | None = None) -> bool:
+    profile = people or get_bayern_people()
+    combined = plain_text(text)
+    return (
+        matches_any_term(combined, profile.get("club_terms", []))
+        or matches_any_term(combined, profile.get("people", []))
+    )
+
+
+def is_out_of_scope(text: str, people: dict[str, Any] | None = None) -> bool:
+    profile = people or get_bayern_people()
+    return matches_any_term(text, profile.get("exclude_terms", []))
+
+
+def is_bayern_item(item: dict[str, Any], people: dict[str, Any] | None = None) -> bool:
+    profile = people or get_bayern_people()
+    if is_out_of_scope(item.get("title", "") + " " + item.get("summary", ""), profile):
+        return False
+    if item.get("source_type") == "club_official":
+        return is_bayern_relevant(item.get("title", "") + " " + item.get("summary", ""), profile)
+    if item.get("source_type") == "club_media" and item.get("bayern_dedicated"):
+        return is_bayern_relevant(item.get("title", "") + " " + item.get("summary", ""), profile)
+    # For transfer reporters and general transfer outlets, the Bayern connection
+    # must appear in the headline or in a named first-team player.
+    return is_bayern_relevant(item.get("title", ""), profile)
+
+
+def extract_known_people(text: str, people: dict[str, Any] | None = None) -> set[str]:
+    profile = people or get_bayern_people()
+    lower = plain_text(text).lower()
+    matches: set[str] = set()
+    for person in profile.get("people", []):
+        name = str(person).lower()
+        if len(name) < 5:
+            continue
+        if re.search(r"(?<![a-zа-яё])" + re.escape(name) + r"(?![a-zа-яё])", lower):
+            matches.add(normalized_text(name))
+    return matches
 
 
 EVENT_STOPWORDS = {
-    "the", "a", "an", "and", "or", "to", "for", "of", "in", "on", "at", "by", "with",
-    "from", "after", "before", "as", "is", "are", "was", "were", "be", "been", "being",
-    "has", "have", "had", "will", "would", "could", "should", "may", "might", "can",
-    "this", "that", "these", "those", "new", "news", "says", "said", "told", "report",
-    "reports", "reportedly", "sources", "source", "according", "club", "team", "player",
-    "football", "soccer", "transfer", "transfers", "window", "deal", "bid", "move",
-    "interest", "interested", "talks", "wants", "want", "looking", "target", "signing", "open", "selling", "sell", "considering", "consider", "part", "ways",
-    "sign", "signs", "signed", "million", "euros", "euro", "pounds", "pound", "munich",
-    "и", "в", "во", "на", "к", "ко", "с", "со", "по", "из", "от", "для", "до",
-    "за", "при", "над", "под", "о", "об", "обо", "а", "но", "или", "что", "как",
-    "это", "этот", "эта", "эти", "его", "её", "их", "они", "он", "она", "мы",
-    "клуб", "команда", "игрок", "футболист", "футбол", "новости", "сообщает",
-    "сообщил", "сообщили", "пишет", "пишут", "по данным", "трансфер", "переход",
-    "переговоры", "сделка", "может", "хочет", "готов", "готовы", "интерес",
-    "предложение", "предложил", "предлагает", "подписал", "подписать", "купить",
-    "продать", "аренда", "миллионов", "млн", "евро",
+    "the","a","an","and","or","to","for","of","in","on","at","by","with","from","after",
+    "before","as","is","are","was","were","be","been","being","has","have","had","will",
+    "would","could","should","may","might","can","this","that","these","those","new","news",
+    "says","said","told","report","reports","reportedly","sources","source","according",
+    "club","team","player","football","soccer","transfer","transfers","window","deal","bid",
+    "move","interest","interested","talks","wants","want","looking","target","signing","sign",
+    "signs","signed","million","euros","euro","pounds","pound","bayern","munich","muenchen",
+    "münchen","fc","fcb","и","в","во","на","к","ко","с","со","по","из","от","для","до",
+    "за","при","над","под","о","об","обо","а","но","или","что","как","это","этот","эта",
+    "эти","его","её","их","они","он","она","мы","клуб","команда","игрок","футболист",
+    "футбол","новости","сообщает","сообщил","сообщили","пишет","пишут","трансфер",
+    "переход","переговоры","сделка","может","хочет","готов","готовы","интерес",
+    "предложение","предложил","предлагает","подписал","подписать","купить","продать",
+    "аренда","миллионов","млн","евро","бавария",
 }
 
 
 def event_tokens(title: str) -> set[str]:
-    tokens = set(re.findall(r"[a-zа-яё0-9]{3,}", normalized_title(title)))
+    tokens = set(re.findall(r"[a-zа-яё0-9]{3,}", normalized_text(title)))
     return {token for token in tokens if token not in EVENT_STOPWORDS}
 
 
 DENIAL_MARKERS = (
-    "опроверг", "опроверга", "ложь", "вымысел", "не продаёт", "не продает", "не будет продавать", "не выставлен на продажу", "не ведёт переговор", "не ведет переговор",
-    "нет переговор", "не заинтересован", "не заинтересована", "отрицает", "отверг",
-    "denies", "deny", "denied", "refutes", "refuted", "false report", "no talks",
-    "not interested", "not negotiating", "not for sale", "will not sell", "will not be sold", "no sale", "dismissed the report", "rejected the offer",
+    "опроверг","опроверга","ложь","вымысел","не продаёт","не продает",
+    "не будет продавать","не выставлен на продажу","нет переговоров",
+    "отрицает","отверг","denies","deny","denied","refutes","refuted",
+    "false report","no talks","not interested","not negotiating","not for sale",
+    "will not sell","will not be sold","dismissed the report","rejected the offer",
 )
 CONFIRMATION_MARKERS = (
-    "официально", "подтвердил", "подтвержден", "подтверждает", "подтвердила", "confirm", "confirms", "подписал контракт", "согласовал",
-    "завершил переход", "объявил о подписании", "officially", "confirmed", "completes move",
-    "completed move", "signed a contract", "agreement reached", "announced the signing",
+    "официально","подтвердил","подтвержден","подтверждает","подтвердила",
+    "officially","confirmed","completes move","completed move","signed a contract",
+    "agreement reached","announced the signing","club statement",
 )
 
 
@@ -214,22 +402,45 @@ def is_material_update(title: str) -> bool:
     return any(marker in text for marker in DENIAL_MARKERS + CONFIRMATION_MARKERS)
 
 
-def same_event(title: str, old_title: str, category: str) -> bool:
-    left = event_tokens(title)
-    right = event_tokens(old_title)
-    if len(left) < 2 or len(right) < 2:
-        return False
-    overlap = len(left & right)
-    if overlap < 2:
-        return False
-    containment = overlap / min(len(left), len(right))
-    jaccard = overlap / len(left | right)
+def same_event(
+    title: str,
+    old_title: str,
+    category: str,
+    people: dict[str, Any] | None = None,
+) -> bool:
+    if normalized_text(title) == normalized_text(old_title):
+        return True
+
+    left_people = extract_known_people(title, people)
+    right_people = extract_known_people(old_title, people)
+    left_tokens = event_tokens(title)
+    right_tokens = event_tokens(old_title)
+    overlap = len(left_tokens & right_tokens)
+
     if category == "Трансферы":
-        return containment >= 0.60 and jaccard >= 0.28
-    return overlap >= 3 and containment >= 0.55 and jaccard >= 0.35
+        shared_people = left_people & right_people
+        if shared_people and overlap >= 1:
+            return True
+        similarity = SequenceMatcher(
+            None, normalized_text(title), normalized_text(old_title)
+        ).ratio()
+        return similarity >= 0.92
+
+    if overlap >= 3:
+        containment = overlap / max(1, min(len(left_tokens), len(right_tokens)))
+        jaccard = overlap / max(1, len(left_tokens | right_tokens))
+        return containment >= 0.55 and jaccard >= 0.35
+
+    return SequenceMatcher(
+        None, normalized_text(title), normalized_text(old_title)
+    ).ratio() >= 0.92
 
 
-def is_duplicate_item(item: dict[str, Any], state: dict[str, Any]) -> bool:
+def is_duplicate_item(
+    item: dict[str, Any],
+    state: dict[str, Any],
+    people: dict[str, Any] | None = None,
+) -> bool:
     url = item.get("url", "")
     title = plain_text(item.get("title", ""))
     if url and url in state.get("seen_urls", []):
@@ -240,13 +451,13 @@ def is_duplicate_item(item: dict[str, Any], state: dict[str, Any]) -> bool:
     official_transfer_update = item.get("source_type") == "club_official" and category == "Трансферы"
 
     for old_title in state.get("seen_titles", []):
-        if SequenceMatcher(None, normalized_title(title), normalized_title(str(old_title))).ratio() >= 0.94:
+        if SequenceMatcher(None, normalized_text(title), normalized_text(str(old_title))).ratio() >= 0.95:
             if not is_update and not official_transfer_update:
                 return True
 
     for record in state.get("seen_events", []):
         old_title = str(record.get("title", ""))
-        if not old_title or not same_event(title, old_title, category):
+        if not old_title or not same_event(title, old_title, category, people):
             continue
         if is_update:
             continue
@@ -267,16 +478,6 @@ def entry_datetime(entry: Any) -> datetime | None:
     return None
 
 
-def normal_host(value: str) -> str:
-    host = (urlsplit(value).hostname or "").lower().removeprefix("www.")
-    return host
-
-
-def host_allowed(host: str, allowed: list[str]) -> bool:
-    host = host.lower().removeprefix("www.")
-    return any(host == domain or host.endswith("." + domain) for domain in allowed)
-
-
 def source_domain_from_entry(entry: Any, link: str) -> str:
     source_data = entry.get("source", {}) or {}
     source_url = source_data.get("href") or source_data.get("url") or ""
@@ -295,10 +496,26 @@ def source_display_name(source: dict[str, Any], domain: str) -> str:
     return str(source.get("name", domain))
 
 
+def resolve_google_news_url(value: str, title: str = "") -> str:
+    if normal_host(value) != "news.google.com":
+        return value
+    try:
+        decoded = gnewsdecoder(value, timeout=12.0)
+    except Exception as exc:
+        log.info("Не удалось декодировать Google News ссылку «%s»: %s", title, exc)
+        return ""
+    if not decoded or not decoded.get("success"):
+        log.info("Google News не вернул исходную ссылку для «%s».", title)
+        return ""
+    return str(decoded.get("decoded_url", "")).strip()
+
+
 def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[dict[str, Any]]:
     soup = BeautifulSoup(content, "html.parser")
     rows: list[dict[str, Any]] = []
     keywords = [str(x).lower() for x in source.get("include_keywords", [])]
+    people = get_bayern_people()
+
     for node in soup.select(".tgme_widget_message_wrap"):
         text_node = node.select_one(".tgme_widget_message_text")
         date_link = node.select_one("a.tgme_widget_message_date")
@@ -308,7 +525,9 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
 
         published_raw = str(time_node.get("datetime", "")).strip()
         try:
-            published = datetime.fromisoformat(published_raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+            published = datetime.fromisoformat(
+                published_raw.replace("Z", "+00:00")
+            ).astimezone(timezone.utc)
         except (ValueError, TypeError):
             continue
 
@@ -319,17 +538,7 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
         message = re.sub(r"\n{3,}", "\n\n", message).strip()
         if len(message) < 70:
             continue
-
-        searchable = message.lower()
-        if keywords and not any(keyword in searchable for keyword in keywords):
-            continue
-
-        link = canonical_url(str(date_link.get("href", "")))
-        if not link:
-            post_id = node.get("data-post") or ""
-            if post_id:
-                link = canonical_url("https://t.me/" + str(post_id))
-        if not link:
+        if keywords and not any(keyword in message.lower() for keyword in keywords):
             continue
 
         parts = [part.strip() for part in message.splitlines() if part.strip()]
@@ -341,9 +550,23 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
                 title, body = sentences[0].strip(), sentences[1].strip()
             else:
                 body = message
-        if len(title) > 160:
-            title = title[:157].rsplit(" ", 1)[0].strip() + "…"
+
+        if len(title) > 180:
+            title = title[:177].rsplit(" ", 1)[0].strip() + "…"
         title = re.sub(r"^[^\wА-Яа-яЁё]+", "", title).strip()
+
+        candidate = {"title": title, "summary": body, "source_type": "transfer_insider"}
+        if not is_bayern_item(candidate, people):
+            continue
+
+        link = canonical_url(str(date_link.get("href", "")))
+        if not link:
+            post_id = node.get("data-post") or ""
+            if post_id:
+                link = canonical_url("https://t.me/" + str(post_id))
+        if not link:
+            continue
+
         rows.append({
             "title": title,
             "summary": body,
@@ -359,8 +582,10 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
             "priority": float(source.get("priority", 1.0)),
             "allowed_domains": ["t.me"],
             "telegram_full_post": True,
+            "bayern_dedicated": False,
         })
-    log.info("%s: получено %d подходящих публикаций Telegram.", source.get("name"), len(rows))
+
+    log.info("%s: %d публикаций о «Баварии».", source.get("name"), len(rows))
     return rows
 
 
@@ -378,7 +603,7 @@ def fetch_telegram_channel(source: dict[str, Any]) -> list[dict[str, Any]]:
         return []
 
 
-def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
+def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[str, Any]]:
     if source.get("fetcher") == "telegram_public":
         return fetch_telegram_channel(source)
 
@@ -407,6 +632,8 @@ def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
         include_keywords = [str(x).lower() for x in source.get("include_keywords", [])]
         rows: list[dict[str, Any]] = []
         rejected_domain = 0
+        rejected_bayern = 0
+        rejected_scope = 0
 
         for entry in parsed.entries[:MAX_ITEMS_PER_FEED]:
             title = plain_text(entry.get("title", ""))
@@ -416,6 +643,12 @@ def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
                 continue
 
             domain = source_domain_from_entry(entry, link)
+            if normal_host(link) == "news.google.com":
+                link = canonical_url(resolve_google_news_url(link, title))
+                if not link:
+                    continue
+                domain = normal_host(link)
+
             if allowed_domains and not host_allowed(domain, allowed_domains):
                 rejected_domain += 1
                 continue
@@ -426,12 +659,27 @@ def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
                 if content_rows:
                     summary_raw = content_rows[0].get("value", "")
             summary, summary_incomplete = clean_feed_summary(summary_raw)
+
             if include_keywords:
                 searchable = (title + " " + summary).lower()
                 if not any(keyword in searchable for keyword in include_keywords):
                     continue
 
-            source_meta = entry.get("source", {}) or {}
+            item_type = str(source.get("source_type", "transfer_media"))
+            candidate = {"title": title, "summary": summary, "source_type": item_type}
+            if is_out_of_scope(title + " " + summary, people):
+                rejected_scope += 1
+                continue
+            if not is_bayern_item(
+                {
+                    **candidate,
+                    "bayern_dedicated": bool(source.get("bayern_dedicated", False)),
+                },
+                people,
+            ):
+                rejected_bayern += 1
+                continue
+
             author = plain_text(entry.get("author", ""))
             rows.append({
                 "title": title,
@@ -443,15 +691,16 @@ def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
                 "source_domain": domain,
                 "author": author,
                 "language": str(source.get("language", "en")),
-                "source_type": str(source.get("source_type", "transfer_media")),
+                "source_type": item_type,
                 "reporter_label": str(source.get("reporter_label", "")),
                 "priority": float(source.get("priority", 1.0)),
                 "allowed_domains": allowed_domains,
+                "bayern_dedicated": bool(source.get("bayern_dedicated", False)),
             })
 
         log.info(
-            "%s: %d материалов; отклонено по домену: %d",
-            name, len(rows), rejected_domain,
+            "%s: %d материалов о «Баварии»; вне домена %d; посторонние темы %d; не про Bayern %d.",
+            name, len(rows), rejected_domain, rejected_scope, rejected_bayern,
         )
         if parsed.bozo:
             log.warning("%s: RSS содержит предупреждение формата: %s", name, parsed.bozo_exception)
@@ -471,12 +720,14 @@ LOW_QUALITY_PATTERNS = [
     r"\bhow to watch\b",
     r"\bticket information\b",
     r"\bpress conference live\b",
-    r"\b(?:shop|store|merchandise|replica kit|training wear|buy now|tickets? on sale|fantasy premier league|fpl focus)\b",
-    r"магазин|форма сезона|футболка клуба|билеты в продаже|фэнтези-премьер-лига",
+    r"\b(?:shop|store|merchandise|replica kit|training wear|buy now|tickets? on sale)\b",
+    r"магазин|форма сезона|футболка клуба|билеты в продаже",
     r"прямая трансляция|текстовая трансляция|смотреть онлайн",
     r"^составы команд|^стартовые составы|^расписание матчей",
     r"^календарь матчей|^результаты матчей за день|^обзор тура",
     r"^где смотреть матч|^как смотреть матч|^билеты на матч",
+    r"\bquestion of the day\b|\bdaily schmankerl\b|\bpoll:|\bopinion:",
+    r"вопрос дня|опрос болельщиков|мнение болельщика",
 ]
 
 
@@ -493,17 +744,22 @@ CATEGORY_RULES: list[tuple[str, str]] = [
     (
         "Трансферы",
         r"\btransfer(?:s| window)?\b|\bsign(?:s|ed|ing)?\b|\bcontract\b|\bagreement\b|\bloan\b|\bbid\b|\bmove for\b|\bdeal\b|"
-        r"трансфер|переход|аренд[аыуе]|подписал|переговоры|предложени[ея]|интересуется|покинет клуб|контракт|соглашение",
+        r"трансфер|переход|аренд[аыуе]|подписал|переговоры|предложени[ея]|интересуется|покинет клуб|контракт|соглашение|verlänger|wechsel|verpflichtet|leihe",
     ),
     (
-        "Травмы",
+        "Состав и травмы",
         r"\binjur(?:y|ed|ies)\b|\bruled out\b|\bfitness\b|\breturn from injury\b|"
-        r"травм[ауы]|повреждени[ея]|восстановлени[ея]|выбыл из строя|пропустит матч",
+        r"травм[ауы]|повреждени[ея]|восстановлени[ея]|выбыл из строя|пропустит матч|verletzung|fällt aus|training zurück",
     ),
     (
-        "Тренеры",
+        "Тренерский штаб",
         r"\bmanager\b|\bhead coach\b|\bcoach\b|\bsacked\b|\bappointed\b|\bresigns?\b|"
-        r"тренер|главный тренер|уволен|назначен на пост|отставк[аеи]",
+        r"тренер|главный тренер|уволен|назначен на пост|отставк[аеи]|kompany|trainer",
+    ),
+    (
+        "Матчи",
+        r"\b(defeats?|beat|beats|wins?|draws?|scored|goal|hat-trick|final score)\b|"
+        r"победил|обыграл|разгромил|проиграл|ничья|забил|гол[ауы]?|сч[её]т матча|матч завершился|spielbericht|spiel",
     ),
 ]
 
@@ -544,55 +800,17 @@ def extract_jsonld_article_body(soup: BeautifulSoup) -> str:
     return ""
 
 
-def allowed_article_candidates(soup: BeautifulSoup, base_url: str, allowed: list[str]) -> list[str]:
-    candidates: list[str] = []
-
-    for node in soup.select('link[rel="canonical"], meta[property="og:url"], meta[name="twitter:url"]'):
-        raw = node.get("href") or node.get("content") or ""
-        absolute = urljoin(base_url, str(raw).strip())
-        if absolute.startswith(("https://", "http://")) and host_allowed(normal_host(absolute), allowed):
-            candidates.append(absolute)
-
-    for node in soup.select("a[href]"):
-        raw = str(node.get("href", "")).strip()
-        absolute = urljoin(base_url, raw)
-        if absolute.startswith(("https://", "http://")) and host_allowed(normal_host(absolute), allowed):
-            candidates.append(absolute)
-
-    # Keep order and avoid fetching the same candidate twice.
-    return list(dict.fromkeys(candidates))
-
-
-def resolve_article_url(item: dict[str, Any]) -> str:
-    original_url = str(item.get("url", "")).strip()
-    allowed = list(item.get("allowed_domains", []))
-    if not original_url:
-        return ""
-
-    host = normal_host(original_url)
-    if host == "news.google.com":
-        try:
-            decoded = gnewsdecoder(original_url, timeout=15.0)
-        except Exception as exc:
-            log.info("Не удалось декодировать ссылку Google News для «%s»: %s", item.get("title"), exc)
-            return ""
-        if not decoded or not decoded.get("success"):
-            log.info("Google News не вернул исходную ссылку для «%s».", item.get("title"))
-            return ""
-        original_url = str(decoded.get("decoded_url", "")).strip()
-        host = normal_host(original_url)
-
-    if allowed and not host_allowed(host, allowed):
-        log.info("Исходная статья вне разрешённого домена для «%s»: %s", item.get("title"), host)
-        return ""
-    return original_url
-
-
 def extract_article_text(item: dict[str, Any]) -> str:
     try:
-        article_url = resolve_article_url(item)
+        article_url = str(item.get("url", "")).strip()
+        allowed = list(item.get("allowed_domains", []))
         if not article_url:
             return ""
+        if normal_host(article_url) == "news.google.com":
+            article_url = resolve_google_news_url(article_url, str(item.get("title", "")))
+        if not article_url:
+            return ""
+
         response = HTTP.get(
             article_url,
             headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
@@ -600,71 +818,25 @@ def extract_article_text(item: dict[str, Any]) -> str:
             allow_redirects=True,
         )
         response.raise_for_status()
-        soup = BeautifulSoup(response.content, "html.parser")
-        allowed = list(item.get("allowed_domains", []))
         final_domain = normal_host(response.url)
-
         if allowed and not host_allowed(final_domain, allowed):
-            candidates = allowed_article_candidates(soup, response.url, allowed)
-            selected_response = None
-            selected_soup = None
+            log.info("Статья не прошла проверку разрешённого домена: %s (%s)", item.get("title"), final_domain)
+            return ""
 
-            for candidate_url in candidates[:8]:
-                try:
-                    candidate_response = HTTP.get(
-                        candidate_url,
-                        headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
-                        timeout=(8, 18),
-                        allow_redirects=True,
-                    )
-                    candidate_response.raise_for_status()
-                    if host_allowed(normal_host(candidate_response.url), allowed):
-                        selected_response = candidate_response
-                        selected_soup = BeautifulSoup(candidate_response.content, "html.parser")
-                        break
-                except requests.RequestException:
-                    continue
-
-            if selected_response is None or selected_soup is None:
-                log.info(
-                    "Статья не прошла проверку домена: %s (конечный домен: %s)",
-                    item.get("title"),
-                    final_domain,
-                )
-                return ""
-
-            response = selected_response
-            soup = selected_soup
-
+        soup = BeautifulSoup(response.content, "html.parser")
         jsonld = extract_jsonld_article_body(soup)
         if jsonld:
             return jsonld
 
-        for node in soup.select("script, style, nav, footer, aside, header, form, button, noscript"):
-            node.decompose()
-
-        article = soup.find("article")
-        if article:
-            paragraphs = [
-                plain_text(p.get_text(" ", strip=True))
-                for p in article.find_all("p")
-            ]
-        else:
-            main = soup.find("main") or soup
-            paragraphs = [
-                plain_text(p.get_text(" ", strip=True))
-                for p in main.find_all("p")
-            ]
-
-        blocked_phrases = (
-            "accept all cookies", "manage cookies", "subscribe to read",
-            "sign in to continue", "you are seeing this message",
-            "подпишитесь, чтобы продолжить", "войдите, чтобы продолжить",
+        paragraphs = html_to_paragraphs(response.text)
+        blocked = (
+            "accept all cookies","manage cookies","subscribe to read","sign in to continue",
+            "you are seeing this message","подпишитесь, чтобы продолжить","войдите, чтобы продолжить",
         )
         paragraphs = [
             p for p in paragraphs
             if len(p) >= 45
-            and not any(marker in p.lower() for marker in blocked_phrases)
+            and not any(marker in p.lower() for marker in blocked)
             and not re.search(r"^(?:read more|continue reading|читать дальше)\b", p, re.I)
         ]
         body = "\n\n".join(paragraphs).strip()
@@ -672,25 +844,42 @@ def extract_article_text(item: dict[str, Any]) -> str:
             return ""
         return body
     except (requests.RequestException, ValueError, TypeError) as exc:
-        log.info("Полный текст недоступен для материала «%s»: %s", item.get("title"), exc)
+        log.info("Полный текст недоступен для «%s»: %s", item.get("title"), exc)
         return ""
 
 
 def article_body_for_post(item: dict[str, Any]) -> str:
     if item.get("telegram_full_post"):
-        return plain_text(item.get("summary", ""))
+        return str(item.get("summary", "")).strip()
+
     full_text = extract_article_text(item)
     if full_text:
         return full_text
 
-    # RSS-анонс разрешён только тогда, когда это законченный текст,
-    # а не teaser с кнопкой «читать дальше» или оборванным предложением.
+    # A complete RSS excerpt is acceptable; a teaser is never published.
     summary = plain_text(item.get("summary", ""))
-    if item.get("summary_incomplete") or len(summary) < 120:
+    if item.get("summary_incomplete") or len(summary) < 240:
         return ""
     if summary.endswith(("…", "...")):
         return ""
     return summary
+
+
+def make_source_line(item: dict[str, Any], category: str) -> str:
+    source_type = item.get("source_type", "")
+    if source_type == "club_official":
+        return "Официальный источник: <b>FC Bayern</b>"
+
+    reporter = item.get("reporter_label") or item.get("author")
+    source = str(reporter or item.get("source", ""))
+    source_html = html.escape(source)
+
+    if category == "Трансферы" and source_type in {"transfer_insider", "transfer_media"}:
+        if is_material_update(item.get("title", "")):
+            return "Источник: <b>" + source_html + "</b>"
+        return "По информации: <b>" + source_html + "</b>\nСтатус: официального подтверждения клуба нет."
+
+    return "Источник: <b>" + source_html + "</b>"
 
 
 def render_news_post(item: dict[str, Any], body: str) -> str:
@@ -700,37 +889,65 @@ def render_news_post(item: dict[str, Any], body: str) -> str:
         body_text = body_text[len(title_text):].lstrip(" \n—–:;,.")
     title = html.escape(title_text)
     content = html.escape(body_text)
-    source_type = item.get("source_type", "")
-    source = html.escape(str(item.get("source", "")))
+    category = item.get("category", "Главное")
 
     lines = [f"<b>{title}</b>", "", content]
-    if source_type == "transfer_insider" and item.get("reporter_label"):
-        lines.extend(["", "По информации: <b>" + html.escape(item["reporter_label"]) + "</b>"])
-    elif source:
-        lines.extend(["", "Источник: <b>" + source + "</b>"])
+    source_line = make_source_line(item, category)
+    if source_line:
+        lines.extend(["", source_line])
 
     message = "\n".join(lines)
     return message if len(message) <= MAX_TELEGRAM_CHARS else ""
 
 
+def telegram_api(token: str, method: str, payload: dict[str, Any]) -> dict[str, Any]:
+    response = requests.post(
+        TELEGRAM_URL.format(token=token, method=method),
+        json=payload,
+        timeout=(8, 25),
+    )
+    response.raise_for_status()
+    data = response.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"Telegram {method}: {data.get('description', 'неизвестная ошибка')}")
+    return data
+
+
+def configure_channel(token: str, chat_id: str, state: dict[str, Any]) -> None:
+    if os.getenv("AUTO_REBRAND_CHANNEL", "true").lower() != "true":
+        return
+    if state.get("channel_branding_applied"):
+        return
+
+    title = "BAYERN MÜNCHEN | MIA SAN MIA"
+    description = (
+        "Всё о «Баварии»: официальные новости, матчи, состав, травмы и трансферы. "
+        "Факты отделены от слухов. Без посторонних клубов."
+    )
+    try:
+        telegram_api(token, "setChatTitle", {"chat_id": chat_id, "title": title})
+        telegram_api(token, "setChatDescription", {"chat_id": chat_id, "description": description})
+        state["channel_branding_applied"] = True
+        write_state(state)
+        log.info("Название и описание Telegram-канала обновлены.")
+    except (requests.RequestException, RuntimeError, ValueError) as exc:
+        log.warning("Не удалось автоматически обновить название/описание канала: %s", exc)
+
+
 def send_telegram(token: str, chat_id: str, text: str) -> None:
     if len(text) > 4096:
         raise ValueError(f"Telegram сообщение превышает лимит ({len(text)} символов).")
-    # POST намеренно не повторяется: это исключает двойную публикацию при неясном сетевом сбое.
-    response = requests.post(
-        TELEGRAM_URL.format(token=token),
-        json={
+    # The POST is not retried automatically: uncertain delivery must not create duplicates.
+    telegram_api(
+        token,
+        "sendMessage",
+        {
             "chat_id": chat_id,
             "text": text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         },
-        timeout=(8, 25),
     )
-    response.raise_for_status()
-    payload = response.json()
-    if not payload.get("ok"):
-        raise RuntimeError("Telegram API: " + str(payload.get("description", "неизвестная ошибка")))
 
 
 def read_state() -> dict[str, Any]:
@@ -739,16 +956,29 @@ def read_state() -> dict[str, Any]:
         "seen_titles": [],
         "seen_events": [],
         "seen_fixture_ids": [],
+        "seen_preview_fixture_ids": [],
+        "seen_lineup_fixture_ids": [],
+        "translation_date": "",
+        "translation_chars": 0,
+        "news_date": "",
+        "news_posts_today": 0,
+        "last_news_published_at": "",
+        "last_injury_check_date": "",
+        "channel_branding_applied": False,
     }
     try:
         data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         if isinstance(data, dict):
             for key, value in empty.items():
                 data.setdefault(key, value)
-            data["seen_urls"] = list(dict.fromkeys(str(x) for x in data["seen_urls"] if x))[-MAX_STATE_ITEMS:]
-            data["seen_titles"] = list(dict.fromkeys(str(x) for x in data["seen_titles"] if x))[-MAX_STATE_ITEMS:]
-            data["seen_events"] = data["seen_events"][-MAX_STATE_ITEMS:]
-            data["seen_fixture_ids"] = list(dict.fromkeys(str(x) for x in data["seen_fixture_ids"]))[-MAX_STATE_ITEMS:]
+            for key in (
+                "seen_urls","seen_titles","seen_events","seen_fixture_ids",
+                "seen_preview_fixture_ids","seen_lineup_fixture_ids",
+            ):
+                if isinstance(data.get(key), list):
+                    data[key] = data[key][-MAX_STATE_ITEMS:]
+                else:
+                    data[key] = value if (value := empty[key]) is not None else []
             return data
     except (OSError, json.JSONDecodeError, TypeError):
         pass
@@ -757,12 +987,25 @@ def read_state() -> dict[str, Any]:
 
 def write_state(state: dict[str, Any]) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    for key in ("seen_urls", "seen_titles", "seen_events", "seen_fixture_ids"):
+    for key in (
+        "seen_urls","seen_titles","seen_events","seen_fixture_ids",
+        "seen_preview_fixture_ids","seen_lineup_fixture_ids",
+    ):
         state[key] = state.get(key, [])[-MAX_STATE_ITEMS:]
     STATE_FILE.write_text(
         json.dumps(state, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+
+
+def reset_daily_counters(state: dict[str, Any]) -> None:
+    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date().isoformat()
+    if state.get("news_date") != today:
+        state["news_date"] = today
+        state["news_posts_today"] = 0
+    if state.get("translation_date") != datetime.now(timezone.utc).date().isoformat():
+        state["translation_date"] = datetime.now(timezone.utc).date().isoformat()
+        state["translation_chars"] = 0
 
 
 def remember_news_item(item: dict[str, Any], state: dict[str, Any]) -> None:
@@ -772,20 +1015,12 @@ def remember_news_item(item: dict[str, Any], state: dict[str, Any]) -> None:
         "title": item["title"],
         "source_type": item.get("source_type", ""),
         "category": item.get("category", "Главное"),
+        "people": sorted(extract_known_people(item["title"] + " " + item.get("summary", ""))),
         "published": item.get("published").isoformat() if item.get("published") else "",
     })
+    state["news_posts_today"] = int(state.get("news_posts_today", 0)) + 1
+    state["last_news_published_at"] = datetime.now(timezone.utc).isoformat()
     write_state(state)
-
-
-def prepare_item(item: dict[str, Any]) -> dict[str, Any] | None:
-    title = item["title"]
-    summary = item["summary"]
-    if item.get("language") == "en" and not looks_russian(title + " " + summary):
-        translated = translate_to_russian(title, summary)
-        if not translated:
-            return None
-        title, summary = translated
-    return {**item, "title": title, "summary": summary}
 
 
 def interleave_by_source(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -795,10 +1030,8 @@ def interleave_by_source(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         source = str(item.get("source", ""))
         grouped.setdefault(source, []).append(item)
         priorities[source] = max(priorities.get(source, 0.0), float(item.get("priority", 1.0)))
-
     for rows in grouped.values():
         rows.sort(key=lambda row: row["published"], reverse=True)
-
     source_order = sorted(grouped, key=lambda source: (-priorities[source], source.lower()))
     result: list[dict[str, Any]] = []
     while True:
@@ -817,17 +1050,38 @@ def publish_news(
     state: dict[str, Any],
     token: str,
     chat_id: str,
+    people: dict[str, Any],
     dry_run: bool,
 ) -> int:
+    reset_daily_counters(state)
+    max_per_day = max(0, int(os.getenv("MAX_NEWS_POSTS_PER_DAY", DEFAULT_MAX_NEWS_POSTS_PER_DAY)))
+    if int(state.get("news_posts_today", 0)) >= max_per_day:
+        log.info("Достигнут дневной лимит новостных постов.")
+        return 0
+
+    last_published = state.get("last_news_published_at", "")
+    if last_published:
+        try:
+            last_dt = datetime.fromisoformat(last_published)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+            min_interval = max(0, int(os.getenv("MIN_NEWS_INTERVAL_HOURS", "2")))
+            if datetime.now(timezone.utc) - last_dt < timedelta(hours=min_interval):
+                log.info("Соблюдается интервал между публикациями; новостной пост пока не нужен.")
+                return 0
+        except ValueError:
+            pass
+
     all_items: list[dict[str, Any]] = []
     for source in sources:
-        all_items.extend(fetch_source(source))
+        all_items.extend(fetch_source(source, people))
 
     now = datetime.now(timezone.utc)
     max_age = max(1, int(os.getenv("MAX_AGE_HOURS", DEFAULT_MAX_AGE_HOURS)))
     fresh_items = [
         item for item in all_items
         if timedelta(0) <= now - item["published"] <= timedelta(hours=max_age)
+        and is_bayern_item(item, people)
     ]
     fresh_items.sort(key=lambda item: item["published"], reverse=True)
     fresh_items = interleave_by_source(fresh_items)
@@ -835,33 +1089,45 @@ def publish_news(
     max_posts = max(0, int(os.getenv("MAX_NEWS_POSTS_PER_RUN", DEFAULT_MAX_NEWS_POSTS)))
     sent = 0
     article_fetches = 0
-    seen_duplicate = 0
-    rejected_incomplete = 0
+    duplicate_count = 0
+    incomplete_count = 0
+    translation_count = 0
 
     for raw_item in fresh_items:
-        if sent >= max_posts or article_fetches >= 12:
+        if sent >= max_posts or article_fetches >= 10:
             break
         if is_low_quality(raw_item):
             continue
 
-        item = prepare_item(raw_item)
-        if not item:
-            continue
-        item["category"] = classify_category(item["title"], item["summary"])
-        if is_duplicate_item(item, state):
-            seen_duplicate += 1
+        item = {**raw_item}
+        item["category"] = classify_category(item["title"], item.get("summary", ""))
+        if is_duplicate_item(item, state, people):
+            duplicate_count += 1
             continue
 
         article_fetches += 1
         body = article_body_for_post(item)
-        if not body:
-            rejected_incomplete += 1
-            log.info("Пропущен неполный анонс: %s (%s)", item["title"], item["source"])
+        if not body or len(body) < 120:
+            incomplete_count += 1
+            log.info("Пропущен неполный материал: %s (%s)", item["title"], item["source"])
+            continue
+        if len(body) > MAX_SOURCE_BODY_CHARS:
+            log.info(
+                "Материал слишком длинный для бесплатного полного перевода (%d знаков), пропущен: %s",
+                len(body), item["title"],
+            )
             continue
 
-        post = render_news_post(item, body)
+        translated = translate_story(item, body, state)
+        if not translated:
+            translation_count += 1
+            continue
+        item["title"], body_ru = translated
+        item["summary"] = body_ru
+
+        post = render_news_post(item, body_ru)
         if not post:
-            log.info("Материал длиннее лимита Telegram, пропущен без обрезания: %s", item["title"])
+            log.info("Готовый пост превышает лимит Telegram, пропущен без обрезания: %s", item["title"])
             continue
 
         if dry_run:
@@ -869,63 +1135,95 @@ def publish_news(
         else:
             try:
                 send_telegram(token, chat_id, post)
-            except requests.RequestException as exc:
+            except (requests.RequestException, RuntimeError) as exc:
                 log.error("Не удалось подтвердить отправку новости «%s»: %s", item["title"], exc)
                 break
             remember_news_item(item, state)
-            log.info("Опубликована новость: %s (%s)", item["title"], item["source"])
+            log.info("Опубликована новость о «Баварии»: %s (%s)", item["title"], item["source"])
             time.sleep(1)
         sent += 1
 
     log.info(
-        "Новости: опубликовано %d; похожие повторы %d; неполные анонсы %d.",
-        sent, seen_duplicate, rejected_incomplete,
+        "Новости Bayern: опубликовано %d; повторы %d; неполные материалы %d; перевод пропущен %d.",
+        sent, duplicate_count, incomplete_count, translation_count,
     )
+    if not dry_run:
+        write_state(state)
     return sent
 
 
 TEAM_NAMES_RU = {
-    "Real Madrid": "Реал Мадрид",
-    "Barcelona": "Барселона",
-    "FC Barcelona": "Барселона",
     "Bayern Munich": "Бавария",
-    "Manchester City": "Манчестер Сити",
-    "Manchester United": "Манчестер Юнайтед",
-    "Liverpool": "Ливерпуль",
-    "Arsenal": "Арсенал",
-    "Paris Saint Germain": "ПСЖ",
-    "Paris Saint-Germain": "ПСЖ",
-    "Juventus": "Ювентус",
-    "Inter": "Интер",
-    "Inter Milan": "Интер",
-    "AC Milan": "Милан",
-    "Atletico Madrid": "Атлетико Мадрид",
+    "Bayern München": "Бавария",
+    "FC Bayern München": "Бавария",
+    "FC Bayern": "Бавария",
     "Borussia Dortmund": "Боруссия Дортмунд",
     "Bayer Leverkusen": "Байер Леверкузен",
-    "Tottenham": "Тоттенхэм",
-    "Chelsea": "Челси",
-    "Napoli": "Наполи",
-    "Roma": "Рома",
-    "Lazio": "Лацио",
-    "Monaco": "Монако",
-    "Marseille": "Марсель",
-    "Newcastle": "Ньюкасл",
-    "Aston Villa": "Астон Вилла",
-    "Sporting CP": "Спортинг",
-    "Benfica": "Бенфика",
-    "Porto": "Порту",
-    "PSV": "ПСВ",
-    "Ajax": "Аякс",
-    "Feyenoord": "Фейеноорд",
     "RB Leipzig": "РБ Лейпциг",
-    "Eintracht Frankfurt": "Айнтрахт",
-    "Bologna": "Болонья",
-    "Fiorentina": "Фиорентина",
-    "Como": "Комо",
-    "Sassuolo": "Сассуоло",
-    "Celtic": "Селтик",
-    "Rangers": "Рейнджерс",
+    "Eintracht Frankfurt": "Айнтрахт Франкфурт",
+    "VfB Stuttgart": "Штутгарт",
+    "SC Freiburg": "Фрайбург",
+    "Werder Bremen": "Вердер",
+    "VfL Wolfsburg": "Вольфсбург",
+    "Mainz 05": "Майнц",
+    "TSG Hoffenheim": "Хоффенхайм",
+    "FC Augsburg": "Аугсбург",
+    "Union Berlin": "Унион Берлин",
+    "Heidenheim": "Хайденхайм",
+    "Hamburger SV": "Гамбург",
+    "St. Pauli": "Санкт-Паули",
+    "Hertha BSC": "Герта",
+    "Real Madrid": "Реал Мадрид",
+    "Barcelona": "Барселона",
+    "Paris Saint Germain": "ПСЖ",
+    "Paris Saint-Germain": "ПСЖ",
+    "Manchester City": "Манчестер Сити",
+    "Arsenal": "Арсенал",
+    "Liverpool": "Ливерпуль",
+    "Inter": "Интер",
+    "Juventus": "Ювентус",
+    "AC Milan": "Милан",
+    "Atletico Madrid": "Атлетико Мадрид",
+    "Chelsea": "Челси",
 }
+
+
+BAYERN_PLAYER_NAMES_RU = {
+    "Manuel Neuer": "Мануэль Нойер",
+    "Sven Ulreich": "Свен Ульрайх",
+    "Jonas Urbig": "Йонас Урбиг",
+    "Dayot Upamecano": "Дайо Упамекано",
+    "Minjae Kim": "Ким Мин Джэ",
+    "Kim Min-jae": "Ким Мин Джэ",
+    "Jonathan Tah": "Джонатан Та",
+    "Nathaniel Brown": "Натаниэль Браун",
+    "Alphonso Davies": "Альфонсо Дэвис",
+    "Hiroki Ito": "Хироки Ито",
+    "Sacha Boey": "Саша Боэ",
+    "Josip Stanisic": "Йосип Станишич",
+    "Josip Stanišić": "Йосип Станишич",
+    "Joshua Kimmich": "Йозуа Киммих",
+    "Tom Bischof": "Том Бишоф",
+    "Jamal Musiala": "Джамал Мусиала",
+    "Konrad Laimer": "Конрад Лаймер",
+    "Bara Sapoko Ndiaye": "Бара Сапоко Ндиайе",
+    "Lennart Karl": "Леннарт Карл",
+    "Aleksandar Pavlovic": "Александар Павлович",
+    "Aleksandar Pavlović": "Александар Павлович",
+    "David Santos Daiber": "Давид Сантос Дайбер",
+    "Serge Gnabry": "Серж Гнабри",
+    "Harry Kane": "Харри Кейн",
+    "Luis Diaz": "Луис Диас",
+    "Luis Díaz": "Луис Диас",
+    "Michael Olise": "Майкл Олисе",
+    "Ismael Saibari": "Исмаэль Сайбари",
+    "Bastian Assomo": "Бастиан Ассомо",
+    "Noah Codjo-Evora": "Ноа Коджо-Эвора",
+    "Tim Binder": "Тим Биндер",
+    "Maycon Cardozo": "Майкон Кардозо",
+    "Vincent Kompany": "Венсан Компани",
+}
+
 
 INJURY_REASONS_RU = {
     "injury": "травма",
@@ -943,7 +1241,6 @@ INJURY_REASONS_RU = {
     "suspended": "дисквалификация",
     "red card": "дисквалификация",
     "yellow cards": "перебор жёлтых карточек",
-    "not in squad": "не попал в заявку",
 }
 
 
@@ -951,26 +1248,33 @@ def team_name_ru(name: str) -> str:
     return TEAM_NAMES_RU.get(name, name)
 
 
+def player_name_ru(name: str) -> str:
+    return BAYERN_PLAYER_NAMES_RU.get(name, name)
+
+
 def minute_label(time_data: dict[str, Any]) -> str:
     elapsed = time_data.get("elapsed")
     extra = time_data.get("extra")
     if elapsed is None:
         return ""
-    if extra:
-        return f"{elapsed}+{extra}′"
-    return f"{elapsed}′"
+    return f"{elapsed}+{extra}′" if extra else f"{elapsed}′"
 
 
-def render_goal_events(events: list[dict[str, Any]], expected_goals: int) -> list[str] | None:
-    goal_events = [
+def get_goal_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
         event for event in events
         if str(event.get("type", "")).lower() == "goal"
         and "missed penalty" not in str(event.get("detail", "")).lower()
         and "shootout" not in str(event.get("comments", "")).lower()
         and "shootout" not in str(event.get("detail", "")).lower()
     ]
+
+
+def render_goal_events(events: list[dict[str, Any]], expected_goals: int) -> list[str] | None:
+    goal_events = get_goal_events(events)
     if len(goal_events) != expected_goals:
         return None
+
     lines: list[str] = []
     for event in sorted(
         goal_events,
@@ -982,7 +1286,7 @@ def render_goal_events(events: list[dict[str, Any]], expected_goals: int) -> lis
         player = event.get("player") or {}
         assist = event.get("assist") or {}
         detail = str(event.get("detail", "")).lower()
-        scorer = plain_text(player.get("name", ""))
+        scorer = player_name_ru(plain_text(player.get("name", "")))
         if not scorer:
             return None
         minute = minute_label(event.get("time") or {})
@@ -995,7 +1299,7 @@ def render_goal_events(events: list[dict[str, Any]], expected_goals: int) -> lis
         line = f"{minute} {scorer}"
         assist_name = plain_text(assist.get("name", ""))
         if assist_name and assist_name != "-":
-            line += f" — голевая передача: {assist_name}"
+            line += f" — ассист: {player_name_ru(assist_name)}"
         lines.append(line)
     return lines
 
@@ -1005,11 +1309,11 @@ def lineup_lines(lineups: list[dict[str, Any]]) -> list[str]:
     for lineup in lineups or []:
         team = team_name_ru(str((lineup.get("team") or {}).get("name", "Команда")))
         starters = [
-            plain_text((row.get("player") or {}).get("name", ""))
+            player_name_ru(plain_text((row.get("player") or {}).get("name", "")))
             for row in lineup.get("startXI", [])
         ]
         substitutes = [
-            plain_text((row.get("player") or {}).get("name", ""))
+            player_name_ru(plain_text((row.get("player") or {}).get("name", "")))
             for row in lineup.get("substitutes", [])
         ]
         starters = [name for name in starters if name]
@@ -1023,37 +1327,67 @@ def lineup_lines(lineups: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def injury_lines(injuries: list[dict[str, Any]]) -> list[str]:
+def injury_lines(
+    injuries: list[dict[str, Any]],
+    team_id: int = BAYERN_TEAM_ID,
+) -> list[str]:
     missing: list[str] = []
     doubtful: list[str] = []
     for row in injuries:
-        player = row.get("player") or {}
         team = row.get("team") or {}
-        name = plain_text(player.get("name", ""))
-        team_name = team_name_ru(plain_text(team.get("name", "")))
+        if team.get("id") is not None and int(team["id"]) != team_id:
+            continue
+        player = row.get("player") or {}
+        name = player_name_ru(plain_text(player.get("name", "")))
+        if not name:
+            continue
         reason = plain_text(player.get("reason", "")).lower()
         reason_ru = INJURY_REASONS_RU.get(reason)
-        suffix = f" ({reason_ru})" if reason_ru else ""
-        entry = name + (f", {team_name}" if team_name else "") + suffix
+        suffix = f" — {reason_ru}" if reason_ru else ""
         player_type = str(player.get("type", "")).lower()
         if "missing" in player_type:
-            missing.append(entry)
+            missing.append(name + suffix)
         elif "questionable" in player_type:
-            doubtful.append(entry)
+            doubtful.append(name + suffix)
 
     lines: list[str] = []
     if missing:
-        lines.append("Не сыграют: " + "; ".join(missing[:8]))
+        lines.append("Не сыграют: " + "; ".join(missing[:10]))
     if doubtful:
-        lines.append("Под вопросом: " + "; ".join(doubtful[:8]))
+        lines.append("Под вопросом: " + "; ".join(doubtful[:10]))
     return lines
 
 
-def render_match_post(match: dict[str, Any], competition_names: dict[str, str], injuries: list[dict[str, Any]] | None = None) -> str | None:
+def match_team_ids(match: dict[str, Any]) -> tuple[int | None, int | None]:
+    teams = match.get("teams") or {}
+    home_id = (teams.get("home") or {}).get("id")
+    away_id = (teams.get("away") or {}).get("id")
+    return home_id, away_id
+
+
+def is_bayern_fixture(match: dict[str, Any], allowed_competitions: set[str] | None = None) -> bool:
+    home_id, away_id = match_team_ids(match)
+    if BAYERN_TEAM_ID not in {home_id, away_id}:
+        return False
+    if allowed_competitions is not None:
+        league_id = str((match.get("league") or {}).get("id", ""))
+        if league_id not in allowed_competitions:
+            return False
+    return True
+
+
+def render_match_post(
+    match: dict[str, Any],
+    competition_names: dict[str, str],
+    injuries: list[dict[str, Any]] | None = None,
+) -> str | None:
     fixture = match.get("fixture") or {}
     teams = match.get("teams") or {}
     home = teams.get("home") or {}
     away = teams.get("away") or {}
+    if BAYERN_TEAM_ID not in {home.get("id"), away.get("id")}:
+        return None
+
     goals = match.get("goals") or {}
     home_score = goals.get("home")
     away_score = goals.get("away")
@@ -1061,46 +1395,26 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
         return None
 
     events = match.get("events") or []
-    home_id = (home or {}).get("id")
-    away_id = (away or {}).get("id")
-    home_raw_name = str(home.get("name", ""))
-    away_raw_name = str(away.get("name", ""))
-    goal_events = [
-        event for event in events
-        if str(event.get("type", "")).lower() == "goal"
-        and "missed penalty" not in str(event.get("detail", "")).lower()
-        and "shootout" not in str(event.get("comments", "")).lower()
-        and "shootout" not in str(event.get("detail", "")).lower()
-    ]
+    goal_events = get_goal_events(events)
+    home_id = home.get("id")
+    away_id = away.get("id")
+    home_count = 0
+    away_count = 0
 
-    home_event_count = 0
-    away_event_count = 0
     for event in goal_events:
         event_team = event.get("team") or {}
         event_team_id = event_team.get("id")
-        event_team_name = str(event_team.get("name", ""))
-        if home_id is not None and event_team_id is not None:
-            if event_team_id == home_id:
-                home_event_count += 1
-            elif event_team_id == away_id:
-                away_event_count += 1
-            else:
-                return None
-        elif event_team_name:
-            if event_team_name == home_raw_name:
-                home_event_count += 1
-            elif event_team_name == away_raw_name:
-                away_event_count += 1
-            else:
-                return None
+        if event_team_id == home_id:
+            home_count += 1
+        elif event_team_id == away_id:
+            away_count += 1
         else:
             return None
 
-    if home_event_count != int(home_score) or away_event_count != int(away_score):
+    if home_count != int(home_score) or away_count != int(away_score):
         return None
 
-    expected_goals = int(home_score) + int(away_score)
-    goal_lines = render_goal_events(events, expected_goals)
+    goal_lines = render_goal_events(events, int(home_score) + int(away_score))
     if goal_lines is None:
         return None
 
@@ -1110,15 +1424,29 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
     competition = competition_names.get(str(league.get("id")), plain_text(league.get("name", "")))
     status = str((fixture.get("status") or {}).get("short", "FT"))
     status_label = {
-        "FT": "Завершён",
-        "AET": "Завершён после дополнительного времени",
-        "PEN": "Завершён по пенальти",
-    }.get(status, "Завершён")
+        "FT": "Матч завершён",
+        "AET": "Матч завершён после дополнительного времени",
+        "PEN": "Матч завершён по пенальти",
+    }.get(status, "Матч завершён")
+
+    kickoff = fixture.get("date")
+    date_label = ""
+    if kickoff:
+        try:
+            date_label = datetime.fromisoformat(str(kickoff).replace("Z", "+00:00")).astimezone(
+                ZoneInfo(TIMEZONE_NAME)
+            ).strftime("%d.%m.%Y")
+        except ValueError:
+            date_label = ""
+
+    subline = competition + " · " + status_label
+    if date_label:
+        subline += " · " + date_label
 
     lines = [
         f"<b>{html.escape(home_name)} {home_score}-{away_score} {html.escape(away_name)}</b>",
         "",
-        html.escape(competition + " · " + status_label),
+        html.escape(subline),
     ]
 
     if goal_lines:
@@ -1131,14 +1459,14 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
     penalties = score_data.get("penalty") or {}
     if penalties.get("home") is not None and penalties.get("away") is not None:
         lines.append(
-            f"Серия пенальти: {home_name} {penalties['home']}:{penalties['away']} {away_name}"
+            f"Серия пенальти: {home_name} {penalties['home']}-{penalties['away']} {away_name}"
         )
 
     explicit_motm = match.get("player_of_match") or match.get("playerOfMatch")
     if isinstance(explicit_motm, dict) and explicit_motm.get("name"):
-        lines.extend(["", "Игрок матча: " + html.escape(str(explicit_motm["name"]))])
+        lines.extend(["", "Игрок матча: " + html.escape(player_name_ru(str(explicit_motm["name"])))])
     elif isinstance(explicit_motm, str) and explicit_motm.strip():
-        lines.extend(["", "Игрок матча: " + html.escape(explicit_motm.strip())])
+        lines.extend(["", "Игрок матча: " + html.escape(player_name_ru(explicit_motm.strip()))])
 
     squads = lineup_lines(match.get("lineups") or [])
     if squads:
@@ -1147,36 +1475,119 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
 
     absences = injury_lines(injuries or [])
     if absences:
-        lines.extend(["", "Недоступные игроки:"])
+        lines.extend(["", "Недоступные игроки «Баварии»:"])
         lines.extend(html.escape(line) for line in absences)
 
-    message = "\n".join(lines)
-    if len(message) > MAX_TELEGRAM_CHARS:
-        # Keep the score, full goal list and starting XIs. Omit substitute lists first.
-        compact = [
-            f"<b>{html.escape(home_name)} {home_score}-{away_score} {html.escape(away_name)}</b>",
-            "",
-            html.escape(competition + " · " + status_label),
-        ]
-        if goal_lines:
-            compact.extend(["", "Голы:"])
-            compact.extend(html.escape(line) for line in goal_lines)
-        for lineup in match.get("lineups") or []:
-            team = team_name_ru(str((lineup.get("team") or {}).get("name", "Команда")))
-            starters = [
-                plain_text((row.get("player") or {}).get("name", ""))
-                for row in lineup.get("startXI", [])
-            ]
-            starters = [name for name in starters if name]
-            if starters:
-                compact.extend(["", html.escape(team + ": " + ", ".join(starters))])
-        compact.extend(html.escape(line) for line in absences)
-        message = "\n".join(compact)
-
-    return message if len(message) <= MAX_TELEGRAM_CHARS else None
+    post = "\n".join(lines)
+    return post if len(post) <= MAX_TELEGRAM_CHARS else None
 
 
-def api_football_get(endpoint: str, params: dict[str, Any], api_key: str) -> list[dict[str, Any]] | None:
+def render_match_preview(
+    match: dict[str, Any],
+    competition_names: dict[str, str],
+    injuries: list[dict[str, Any]] | None = None,
+) -> str | None:
+    fixture = match.get("fixture") or {}
+    teams = match.get("teams") or {}
+    home = teams.get("home") or {}
+    away = teams.get("away") or {}
+    if BAYERN_TEAM_ID not in {home.get("id"), away.get("id")}:
+        return None
+
+    home_name = team_name_ru(str(home.get("name", "")))
+    away_name = team_name_ru(str(away.get("name", "")))
+    league = match.get("league") or {}
+    competition = competition_names.get(str(league.get("id")), plain_text(league.get("name", "")))
+
+    kickoff = fixture.get("date")
+    kickoff_label = "Время уточняется"
+    if kickoff:
+        try:
+            kickoff_label = datetime.fromisoformat(str(kickoff).replace("Z", "+00:00")).astimezone(
+                ZoneInfo(TIMEZONE_NAME)
+            ).strftime("%d.%m.%Y, %H:%M")
+        except ValueError:
+            pass
+
+    venue = plain_text((fixture.get("venue") or {}).get("name", ""))
+    lines = [
+        f"<b>{html.escape(home_name)} — {html.escape(away_name)}</b>",
+        "",
+        html.escape(competition + " · " + kickoff_label),
+    ]
+    if venue:
+        lines.append(html.escape("Стадион: " + venue))
+
+    absences = injury_lines(injuries or [])
+    if absences:
+        lines.extend(["", "Недоступные игроки «Баварии»:"])
+        lines.extend(html.escape(line) for line in absences)
+    else:
+        lines.extend(["", "Подтверждённый список отсутствующих игроков пока не получен."])
+
+    post = "\n".join(lines)
+    return post if len(post) <= MAX_TELEGRAM_CHARS else None
+
+
+def render_bayern_lineup_update(match: dict[str, Any]) -> str | None:
+    fixture = match.get("fixture") or {}
+    teams = match.get("teams") or {}
+    bayern_side = None
+    opponent = None
+    for side in ("home", "away"):
+        row = teams.get(side) or {}
+        other = teams.get("away" if side == "home" else "home") or {}
+        if row.get("id") == BAYERN_TEAM_ID:
+            bayern_side = side
+            opponent = team_name_ru(str(other.get("name", "")))
+            break
+    if bayern_side is None:
+        return None
+
+    lineup = next(
+        (
+            row for row in match.get("lineups") or []
+            if (row.get("team") or {}).get("id") == BAYERN_TEAM_ID
+        ),
+        None,
+    )
+    if not lineup:
+        return None
+
+    starters = [
+        player_name_ru(plain_text((row.get("player") or {}).get("name", "")))
+        for row in lineup.get("startXI", [])
+    ]
+    substitutes = [
+        player_name_ru(plain_text((row.get("player") or {}).get("name", "")))
+        for row in lineup.get("substitutes", [])
+    ]
+    starters = [name for name in starters if name]
+    substitutes = [name for name in substitutes if name]
+    if not starters:
+        return None
+
+    formation = plain_text(lineup.get("formation", ""))
+    lines = [
+        f"<b>Состав «Баварии» на матч с {html.escape(opponent or 'соперником')}</b>",
+        "",
+    ]
+    if formation:
+        lines.append("Схема: " + html.escape(formation))
+    lines.extend(["", "Стартовый состав:"])
+    lines.append(html.escape(", ".join(starters)))
+    if substitutes:
+        lines.extend(["", "Запасные:"])
+        lines.append(html.escape(", ".join(substitutes)))
+    post = "\n".join(lines)
+    return post if len(post) <= MAX_TELEGRAM_CHARS else None
+
+
+def api_football_get(
+    endpoint: str,
+    params: dict[str, Any],
+    api_key: str,
+) -> list[dict[str, Any]] | None:
     try:
         response = HTTP.get(
             API_FOOTBALL_URL + endpoint,
@@ -1200,105 +1611,181 @@ def api_football_get(endpoint: str, params: dict[str, Any], api_key: str) -> lis
         return None
 
 
-def publish_match_results(
+def publish_bayern_matches(
     state: dict[str, Any],
     token: str,
     chat_id: str,
     api_key: str,
+    competitions: list[dict[str, Any]],
     dry_run: bool,
 ) -> int:
-    try:
-        with COMPETITIONS_FILE.open("r", encoding="utf-8") as file:
-            competitions = json.load(file)
-    except (OSError, json.JSONDecodeError) as exc:
-        log.error("Не удалось открыть список турниров: %s", exc)
-        return 0
-
+    season = int(os.getenv("API_SEASON", "2026"))
     competition_names = {str(row["id"]): str(row["name"]) for row in competitions}
-    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date().isoformat()
+    allowed_competitions = set(competition_names)
+
+    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date()
+    from_date = (today - timedelta(days=2)).isoformat()
+    to_date = (today + timedelta(days=1)).isoformat()
     fixtures = api_football_get(
         "/fixtures",
-        {"date": today, "timezone": TIMEZONE_NAME},
+        {
+            "team": BAYERN_TEAM_ID,
+            "season": season,
+            "from": from_date,
+            "to": to_date,
+            "timezone": TIMEZONE_NAME,
+        },
         api_key,
     )
     if fixtures is None:
         return 0
 
-    seen_ids = set(str(value) for value in state.get("seen_fixture_ids", []))
-    allowed_ids = set(competition_names)
-    candidates: list[dict[str, Any]] = []
-
-    for row in fixtures:
-        fixture = row.get("fixture") or {}
-        league = row.get("league") or {}
-        status = str((fixture.get("status") or {}).get("short", ""))
-        fixture_id = str(fixture.get("id", ""))
-        if (
-            fixture_id
-            and fixture_id not in seen_ids
-            and str(league.get("id")) in allowed_ids
-            and status in FINAL_STATUSES
-        ):
-            candidates.append(row)
-
-    candidates.sort(key=lambda row: (row.get("fixture") or {}).get("timestamp", 0))
-    max_posts = max(0, int(os.getenv("MAX_MATCH_POSTS_PER_RUN", DEFAULT_MAX_MATCH_POSTS)))
-    selected = candidates[:max_posts]
-    if not selected:
-        log.info("Завершённых новых матчей для публикации нет.")
+    relevant = [
+        row for row in fixtures
+        if is_bayern_fixture(row, allowed_competitions)
+    ]
+    if not relevant:
+        log.info("В выбранном окне нет матчей первой команды «Баварии».")
         return 0
 
-    ids = [str((row.get("fixture") or {}).get("id")) for row in selected]
-    details = api_football_get("/fixtures", {"ids": "-".join(ids)}, api_key)
+    ids = [
+        str((row.get("fixture") or {}).get("id"))
+        for row in relevant
+        if (row.get("fixture") or {}).get("id")
+    ]
+    details = api_football_get(
+        "/fixtures",
+        {"ids": "-".join(ids[:20]), "timezone": TIMEZONE_NAME},
+        api_key,
+    )
     if details is None:
         return 0
-    injuries_rows = api_football_get("/injuries", {"ids": "-".join(ids)}, api_key)
-    injuries_by_fixture: dict[str, list[dict[str, Any]]] = {}
-    for injury in injuries_rows or []:
-        fixture_id = str((injury.get("fixture") or {}).get("id", ""))
-        injuries_by_fixture.setdefault(fixture_id, []).append(injury)
 
-    sent = 0
-    for match in details:
-        fixture_id = str((match.get("fixture") or {}).get("id", ""))
-        if not fixture_id or fixture_id in seen_ids:
-            continue
-        post = render_match_post(
-            match,
-            competition_names,
-            injuries_by_fixture.get(fixture_id, []),
+    injury_rows: list[dict[str, Any]] = []
+    injury_day = today.isoformat()
+    if state.get("last_injury_check_date") != injury_day:
+        result = api_football_get(
+            "/injuries",
+            {"team": BAYERN_TEAM_ID, "season": season},
+            api_key,
         )
-        if not post:
-            log.warning(
-                "Матч %s пропущен: данные о голах неполные или не прошли проверку.",
-                fixture_id,
-            )
+        if result is not None:
+            injury_rows = result
+            state["last_injury_check_date"] = injury_day
+            write_state(state)
+    else:
+        injury_rows = state.get("cached_injuries", [])
+
+    if injury_rows:
+        state["cached_injuries"] = injury_rows
+        write_state(state)
+
+    seen_results = set(str(x) for x in state.get("seen_fixture_ids", []))
+    seen_previews = set(str(x) for x in state.get("seen_preview_fixture_ids", []))
+    seen_lineups = set(str(x) for x in state.get("seen_lineup_fixture_ids", []))
+    max_posts = max(0, int(os.getenv("MAX_MATCH_POSTS_PER_RUN", DEFAULT_MAX_MATCH_POSTS)))
+    sent = 0
+
+    details.sort(key=lambda row: (row.get("fixture") or {}).get("timestamp", 0))
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+
+    for match in details:
+        if sent >= max_posts:
+            break
+        if not is_bayern_fixture(match, allowed_competitions):
             continue
 
-        if dry_run:
-            print("\n" + "=" * 50 + "\n" + post + "\n")
-        else:
-            try:
-                send_telegram(token, chat_id, post)
-            except requests.RequestException as exc:
-                log.error("Не удалось подтвердить отправку результата %s: %s", fixture_id, exc)
-                break
-            state.setdefault("seen_fixture_ids", []).append(fixture_id)
-            write_state(state)
-            log.info("Опубликован итог матча: %s", fixture_id)
-            time.sleep(1)
-        seen_ids.add(fixture_id)
-        sent += 1
+        fixture = match.get("fixture") or {}
+        fixture_id = str(fixture.get("id", ""))
+        if not fixture_id:
+            continue
 
-    log.info("Результаты матчей: опубликовано %d.", sent)
+        status = str((fixture.get("status") or {}).get("short", ""))
+        injuries_for_fixture = [
+            row for row in injury_rows
+            if (
+                (row.get("fixture") or {}).get("id") in (None, (fixture.get("id")))
+                and (row.get("team") or {}).get("id") in (None, BAYERN_TEAM_ID)
+            )
+        ]
+
+        if status in FINAL_STATUSES and fixture_id not in seen_results:
+            post = render_match_post(match, competition_names, injuries_for_fixture)
+            if not post:
+                log.warning("Результат матча %s пропущен: не хватает полных данных по голам.", fixture_id)
+                continue
+            if dry_run:
+                print("\n" + "=" * 50 + "\n" + post + "\n")
+            else:
+                try:
+                    send_telegram(token, chat_id, post)
+                except (requests.RequestException, RuntimeError) as exc:
+                    log.error("Не подтверждена отправка результата матча %s: %s", fixture_id, exc)
+                    break
+                state.setdefault("seen_fixture_ids", []).append(fixture_id)
+                write_state(state)
+                log.info("Опубликован итог матча «Баварии»: %s", fixture_id)
+                time.sleep(1)
+            seen_results.add(fixture_id)
+            sent += 1
+            continue
+
+        kickoff = int(fixture.get("timestamp") or 0)
+        hours_until = (kickoff - now_ts) / 3600 if kickoff else 9999
+        if status == "NS" and 0 <= hours_until <= 36 and fixture_id not in seen_previews:
+            preview = render_match_preview(match, competition_names, injuries_for_fixture)
+            if preview:
+                if dry_run:
+                    print("\n" + "=" * 50 + "\n" + preview + "\n")
+                else:
+                    try:
+                        send_telegram(token, chat_id, preview)
+                    except (requests.RequestException, RuntimeError) as exc:
+                        log.error("Не подтверждена отправка превью матча %s: %s", fixture_id, exc)
+                        break
+                    state.setdefault("seen_preview_fixture_ids", []).append(fixture_id)
+                    write_state(state)
+                    log.info("Опубликовано превью матча «Баварии»: %s", fixture_id)
+                    time.sleep(1)
+                seen_previews.add(fixture_id)
+                sent += 1
+                continue
+
+        if status == "NS" and 0 <= hours_until <= 2 and fixture_id not in seen_lineups:
+            lineup_post = render_bayern_lineup_update(match)
+            if lineup_post:
+                if dry_run:
+                    print("\n" + "=" * 50 + "\n" + lineup_post + "\n")
+                else:
+                    try:
+                        send_telegram(token, chat_id, lineup_post)
+                    except (requests.RequestException, RuntimeError) as exc:
+                        log.error("Не подтверждена отправка состава матча %s: %s", fixture_id, exc)
+                        break
+                    state.setdefault("seen_lineup_fixture_ids", []).append(fixture_id)
+                    write_state(state)
+                    log.info("Опубликован стартовый состав «Баварии»: %s", fixture_id)
+                    time.sleep(1)
+                seen_lineups.add(fixture_id)
+                sent += 1
+
+    log.info("Матчи «Баварии»: опубликовано %d обновлений.", sent)
     return sent
 
 
 def run(dry_run: bool = False) -> int:
-    with SOURCES_FILE.open("r", encoding="utf-8") as file:
-        sources = json.load(file)
+    sources = load_json(SOURCES_FILE, [])
+    people = get_bayern_people()
+    competitions = load_json(COMPETITIONS_FILE, [])
+
     if not isinstance(sources, list) or not sources:
-        raise RuntimeError("config/sources.json должен содержать непустой список источников.")
+        raise RuntimeError("config/sources.json должен содержать источники «Баварии».")
+    if any(not source.get("bayern_only", False) for source in sources):
+        raise RuntimeError("Обнаружен источник без обязательного флага bayern_only.")
+    if not people.get("people") or int(people.get("team_id", 0)) != BAYERN_TEAM_ID:
+        raise RuntimeError("Профиль состава и ID «Баварии» не прошёл проверку.")
+    if not competitions:
+        raise RuntimeError("Не задан список турниров «Баварии».")
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -1306,27 +1793,34 @@ def run(dry_run: bool = False) -> int:
         raise RuntimeError("Не заданы TELEGRAM_BOT_TOKEN и/или TELEGRAM_CHAT_ID в GitHub Secrets.")
 
     state = read_state()
-    news_sent = publish_news(sources, state, token, chat_id, dry_run)
+    reset_daily_counters(state)
+
+    if not dry_run:
+        configure_channel(token, chat_id, state)
+
+    news_sent = publish_news(sources, state, token, chat_id, people, dry_run)
 
     api_key = os.getenv("API_FOOTBALL_KEY", "").strip()
     match_sent = 0
     if api_key:
-        match_sent = publish_match_results(state, token, chat_id, api_key, dry_run)
-    else:
-        log.warning(
-            "Результаты матчей выключены: добавьте бесплатный API_FOOTBALL_KEY в GitHub Secrets."
+        match_sent = publish_bayern_matches(
+            state, token, chat_id, api_key, competitions, dry_run
         )
+    else:
+        log.warning("Матчевые отчёты выключены: не задан API_FOOTBALL_KEY.")
+
+    if not dry_run:
+        write_state(state)
 
     log.info(
-        "Итог запуска: новости %d; результаты матчей %d.",
-        news_sent,
-        match_sent,
+        "Итог BAYERN: новости %d; матчи и составы %d.",
+        news_sent, match_sent,
     )
     return news_sent + match_sent
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="DUNEN FOOTBALL publisher")
+    parser = argparse.ArgumentParser(description="Bayern Munich Telegram publisher")
     parser.add_argument("--dry-run", action="store_true", help="показать посты без отправки в Telegram")
     args = parser.parse_args()
     try:
