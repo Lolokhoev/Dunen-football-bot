@@ -44,8 +44,14 @@ jobs:
       - name: Проверить редакционные правила
         run: python -m unittest discover -s tests -v
 
-      - name: Сохранить исходную историю
-        run: cp data/bayern_state.json /tmp/bayern_state_baseline.json
+      - name: Синхронизировать историю перед публикацией
+        run: |
+          git fetch origin main:refs/remotes/origin/main
+          if git cat-file -e origin/main:data/bayern_state.json 2>/dev/null; then
+            git show origin/main:data/bayern_state.json > /tmp/bayern_state_latest.json
+            cp /tmp/bayern_state_latest.json data/bayern_state.json
+          fi
+          cp data/bayern_state.json /tmp/bayern_state_baseline.json
 
       - name: Проверить наличие ключа Highlightly
         env:
