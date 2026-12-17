@@ -876,6 +876,25 @@ class ChannelBrandingTests(unittest.TestCase):
             configure_channel("token", "@DUNENFOOTBALL", state)
         self.assertTrue(state["channel_branding_applied"])
 
+    def test_version_two_branding_updates_an_already_branded_channel(self):
+        state = {"channel_branding_applied": True, "channel_branding_version": 1}
+        calls = []
+        def fake_api(token, method, payload):
+            calls.append((method, payload))
+            return {"ok": True}
+        with patch("bot.telegram_api", side_effect=fake_api), patch("bot.write_state"):
+            configure_channel("token", "@DUNENFOOTBALL", state)
+        self.assertEqual([method for method, _ in calls], ["setChatTitle", "setChatDescription"])
+        self.assertEqual(state["channel_branding_version"], 2)
+        self.assertIn("Независимое русскоязычное фан-медиа", calls[1][1]["description"])
+        self.assertIn("Не является официальным каналом FC Bayern", calls[1][1]["description"])
+
+    def test_current_branding_version_is_not_updated_twice(self):
+        state = {"channel_branding_applied": True, "channel_branding_version": 2}
+        with patch("bot.telegram_api") as api:
+            configure_channel("token", "@DUNENFOOTBALL", state)
+        api.assert_not_called()
+
     def test_already_set_title_does_not_prevent_description_update(self):
         state = {"channel_branding_applied": False}
         calls = []
