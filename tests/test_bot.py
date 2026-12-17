@@ -100,6 +100,27 @@ class DeduplicationTests(unittest.TestCase):
         }
         self.assertFalse(is_duplicate_item(item, state))
 
+
+    def test_official_club_transfer_confirmation_can_update_rumor(self):
+        state = {
+            "seen_urls": [],
+            "seen_titles": ["Bayern could part ways with Karl for 60m"],
+            "seen_events": [
+                {
+                    "title": "Bayern could part ways with Karl for 60m",
+                    "source_type": "transfer_insider",
+                    "category": "Трансферы",
+                }
+            ],
+        }
+        item = {
+            "url": "https://fcbayern.com/official-confirmation",
+            "title": "Бавария официально продлила контракт с Карлом",
+            "category": "Трансферы",
+            "source_type": "club_official",
+        }
+        self.assertFalse(is_duplicate_item(item, state))
+
     def test_same_url_is_always_duplicate(self):
         state = {
             "seen_urls": ["https://example.com/story"],
