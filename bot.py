@@ -178,7 +178,7 @@ EVENT_STOPWORDS = {
     "reports", "reportedly", "sources", "source", "according", "club", "team", "player",
     "football", "soccer", "transfer", "transfers", "window", "deal", "bid", "move",
     "interest", "interested", "talks", "wants", "want", "looking", "target", "signing", "open", "selling", "sell", "considering", "consider", "part", "ways",
-    "sign", "signs", "signed", "million", "euros", "euro", "pounds", "pound",
+    "sign", "signs", "signed", "million", "euros", "euro", "pounds", "pound", "munich",
     "и", "в", "во", "на", "к", "ко", "с", "со", "по", "из", "от", "для", "до",
     "за", "при", "над", "под", "о", "об", "обо", "а", "но", "или", "что", "как",
     "это", "этот", "эта", "эти", "его", "её", "их", "они", "он", "она", "мы",
