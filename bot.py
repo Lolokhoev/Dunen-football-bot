@@ -1581,30 +1581,61 @@ def render_bayern_lineup_update(match: dict[str, Any]) -> str | None:
         return None
 
     starters = [
-        player_name_ru(plain_text((row.get("player") or {}).get("name", "")))
+        row.get("player") or {}
         for row in lineup.get("startXI", [])
+        if plain_text((row.get("player") or {}).get("name", ""))
     ]
     substitutes = [
-        player_name_ru(plain_text((row.get("player") or {}).get("name", "")))
+        row.get("player") or {}
         for row in lineup.get("substitutes", [])
+        if plain_text((row.get("player") or {}).get("name", ""))
     ]
-    starters = [name for name in starters if name]
-    substitutes = [name for name in substitutes if name]
     if not starters:
         return None
 
-    formation = plain_text(lineup.get("formation", ""))
+    position_labels = {
+        "goalkeeper": "Вратарь",
+        "defender": "Защита",
+        "midfielder": "Полузащита",
+        "forward": "Атака",
+    }
+
+    def player_label(player: dict[str, Any]) -> str:
+        name = player_name_ru(plain_text(player.get("name", "")))
+        number = player.get("number")
+        return f"{number}. {name}" if number is not None else name
+
     lines = [
-        f"<b>Состав «Баварии» на матч с {html.escape(opponent or 'соперником')}</b>",
+        f"<b>Стартовый состав «Баварии» на матч с {html.escape(opponent or 'соперником')}</b>",
         "",
     ]
+    formation = plain_text(lineup.get("formation", ""))
     if formation:
         lines.append("Схема: " + html.escape(formation))
-    lines.extend(["", "Стартовый состав:"])
-    lines.append(html.escape(", ".join(starters)))
+
+    grouped: dict[str, list[str]] = {label: [] for label in position_labels.values()}
+    unclassified: list[str] = []
+    for player in starters:
+        position = str(player.get("position", "")).lower()
+        label = position_labels.get(position)
+        if label:
+            grouped[label].append(player_label(player))
+        else:
+            unclassified.append(player_label(player))
+
+    for label in ("Вратарь", "Защита", "Полузащита", "Атака"):
+        if grouped[label]:
+            lines.extend(["", label + ":"])
+            lines.append(html.escape(", ".join(grouped[label])))
+
+    if unclassified:
+        lines.extend(["", "Стартовый состав:"])
+        lines.append(html.escape(", ".join(unclassified)))
+
     if substitutes:
         lines.extend(["", "Запасные:"])
-        lines.append(html.escape(", ".join(substitutes)))
+        lines.append(html.escape(", ".join(player_label(player) for player in substitutes)))
+
     post = "\n".join(lines)
     return post if len(post) <= MAX_TELEGRAM_CHARS else None
 
@@ -1745,11 +1776,19 @@ def normalize_highlightly_lineups(
             if isinstance(player, dict) and player.get("name")
         ]
         starters = [
-            {"player": {"name": plain_text(player.get("name", ""))}}
+            {"player": {
+                "name": plain_text(player.get("name", "")),
+                "number": player.get("number"),
+                "position": plain_text(player.get("position", "")),
+            }}
             for player in flattened
         ]
         substitutes = [
-            {"player": {"name": plain_text(player.get("name", ""))}}
+            {"player": {
+                "name": plain_text(player.get("name", "")),
+                "number": player.get("number"),
+                "position": plain_text(player.get("position", "")),
+            }}
             for player in (team.get("substitutes") or [])
             if isinstance(player, dict) and player.get("name")
         ]
