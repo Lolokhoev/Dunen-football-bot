@@ -196,10 +196,10 @@ def event_tokens(title: str) -> set[str]:
 
 
 DENIAL_MARKERS = (
-    "опроверг", "опроверга", "ложь", "вымысел", "не ведёт переговор", "не ведет переговор",
+    "опроверг", "опроверга", "ложь", "вымысел", "не продаёт", "не продает", "не будет продавать", "не выставлен на продажу", "не ведёт переговор", "не ведет переговор",
     "нет переговор", "не заинтересован", "не заинтересована", "отрицает", "отверг",
     "denies", "deny", "denied", "refutes", "refuted", "false report", "no talks",
-    "not interested", "not negotiating", "dismissed the report", "rejected the offer",
+    "not interested", "not negotiating", "not for sale", "will not sell", "will not be sold", "no sale", "dismissed the report", "rejected the offer",
 )
 CONFIRMATION_MARKERS = (
     "официально", "подтвердил", "подтвержден", "подтверждает", "подтвердила", "confirm", "confirms", "подписал контракт", "согласовал",
@@ -284,6 +284,9 @@ def source_display_name(source: dict[str, Any], domain: str) -> str:
     labels = source.get("domain_labels", {})
     if domain in labels:
         return str(labels[domain])
+    for parent_domain, label in sorted(labels.items(), key=lambda row: len(row[0]), reverse=True):
+        if host_allowed(domain, [parent_domain]):
+            return str(label)
     return str(source.get("name", domain))
 
 
