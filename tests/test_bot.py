@@ -342,7 +342,7 @@ class SourceConfigurationTests(unittest.TestCase):
         self.assertEqual(profile["team_id"], 157)
         self.assertIn("FC Bayern", profile["club_terms"])
         self.assertIn("Harry Kane", profile["people"])
-        self.assertIn("U19", profile["exclude_terms"])
+        self.assertIn("u19", profile["exclude_terms"])
 
     def test_only_bayern_competitions_are_configured(self):
         root = Path(__file__).resolve().parents[1]
