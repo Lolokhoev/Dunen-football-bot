@@ -5,12 +5,53 @@ from pathlib import Path
 from bot import (
     clean_feed_summary,
     host_allowed,
+    parse_telegram_channel_html,
     source_display_name,
     is_duplicate_item,
     render_match_post,
     render_news_post,
     same_event,
 )
+
+
+class TelegramInsiderFeedTests(unittest.TestCase):
+    def test_extracts_only_transfer_posts_without_urls(self):
+        html = b"""
+        <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/10">
+          <div class="tgme_widget_message">
+            <div class="tgme_widget_message_text" dir="auto">
+              🚨 Club have reached an agreement with the player.<br>
+              Medical tests are scheduled and the deal is now at final stages.
+              https://example.com/story
+            </div>
+            <a class="tgme_widget_message_date" href="https://t.me/FabrizioRomanoTG/10">
+              <time datetime="2026-12-17T18:00:00+00:00"></time>
+            </a>
+          </div>
+        </div>
+        <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/11">
+          <div class="tgme_widget_message">
+            <div class="tgme_widget_message_text" dir="auto">
+              Good morning everyone. Enjoy your day and stay positive.
+            </div>
+            <a class="tgme_widget_message_date" href="https://t.me/FabrizioRomanoTG/11">
+              <time datetime="2026-12-17T17:00:00+00:00"></time>
+            </a>
+          </div>
+        </div>
+        """
+        source = {
+            "name": "Fabrizio Romano",
+            "reporter_label": "Фабрицио Романо",
+            "language": "en",
+            "include_keywords": ["agreement", "transfer", "deal"],
+        }
+        rows = parse_telegram_channel_html(html, source)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("agreement", rows[0]["summary"])
+        self.assertNotIn("https://", rows[0]["summary"])
+        self.assertEqual(rows[0]["source_type"], "transfer_insider")
+        self.assertTrue(rows[0]["telegram_full_post"])
 
 
 class FeedCleaningTests(unittest.TestCase):
@@ -43,7 +84,7 @@ class SourceFilteringTests(unittest.TestCase):
     def test_source_configuration_is_curated(self):
         root = Path(__file__).resolve().parents[1]
         sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(sources), 4)
+        self.assertEqual(len(sources), 5)
         club = sources[0]
         self.assertEqual(club["source_type"], "club_official")
         self.assertGreaterEqual(len(club["allowed_domains"]), 8)
