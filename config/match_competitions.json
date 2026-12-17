@@ -1,18 +1,32 @@
 [
   {
-    "id": 78,
-    "name": "Бундеслига"
+    "name": "Бундеслига",
+    "aliases": [
+      "Bundesliga",
+      "German Bundesliga"
+    ]
   },
   {
-    "id": 81,
-    "name": "Кубок Германии"
+    "name": "Кубок Германии",
+    "aliases": [
+      "DFB Pokal",
+      "DFB-Pokal",
+      "German Cup"
+    ]
   },
   {
-    "id": 2,
-    "name": "Лига чемпионов УЕФА"
+    "name": "Лига чемпионов УЕФА",
+    "aliases": [
+      "UEFA Champions League",
+      "Champions League"
+    ]
   },
   {
-    "id": 529,
-    "name": "Суперкубок Франца Беккенбауэра"
+    "name": "Суперкубок Германии",
+    "aliases": [
+      "DFL-Supercup",
+      "DFL Supercup",
+      "Supercup"
+    ]
   }
 ]
