@@ -345,7 +345,7 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
         title = re.sub(r"^[^\wА-Яа-яЁё]+", "", title).strip()
         rows.append({
             "title": title,
-            "summary": message,
+            "summary": body,
             "summary_incomplete": False,
             "url": link,
             "published": published,
