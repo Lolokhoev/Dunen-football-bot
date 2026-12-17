@@ -13,6 +13,8 @@ from bot import (
     render_match_post,
     render_news_post,
     same_event,
+    resolve_article_url,
+    interleave_by_source,
 )
 
 
@@ -83,6 +85,37 @@ class SourceFilteringTests(unittest.TestCase):
 
     def test_domain_allowlist_rejects_unrelated_domain(self):
         self.assertFalse(host_allowed("example.com", ["realmadrid.com"]))
+
+
+    def test_google_news_link_is_decoded_and_domain_checked(self):
+        from unittest.mock import patch
+        item = {
+            "url": "https://news.google.com/rss/articles/CBMiTest?oc=5",
+            "allowed_domains": ["realmadrid.com"],
+            "title": "Official club story",
+        }
+        with patch("bot.gnewsdecoder", return_value={
+            "success": True,
+            "decoded_url": "https://www.realmadrid.com/news/story",
+        }) as decoder:
+            self.assertEqual(
+                resolve_article_url(item),
+                "https://www.realmadrid.com/news/story",
+            )
+            decoder.assert_called_once()
+
+    def test_google_news_decoder_rejects_non_club_domains(self):
+        from unittest.mock import patch
+        item = {
+            "url": "https://news.google.com/rss/articles/CBMiTest?oc=5",
+            "allowed_domains": ["realmadrid.com"],
+            "title": "Official club story",
+        }
+        with patch("bot.gnewsdecoder", return_value={
+            "success": True,
+            "decoded_url": "https://example.com/fake",
+        }):
+            self.assertEqual(resolve_article_url(item), "")
 
     def test_relative_canonical_url_resolves_to_allowed_club_domain(self):
         from bs4 import BeautifulSoup
@@ -197,6 +230,27 @@ class DeduplicationTests(unittest.TestCase):
             "source_type": "club_official",
         }
         self.assertTrue(is_duplicate_item(item, state))
+
+
+
+class SourceFairnessTests(unittest.TestCase):
+    def test_interleaves_sources_instead_of_exhausting_one_feed(self):
+        from datetime import datetime, timezone
+        stamp = datetime(2026, 12, 17, tzinfo=timezone.utc)
+        items = [
+            {"source": "Club A", "priority": 1.0, "published": stamp, "title": "A1"},
+            {"source": "Club A", "priority": 1.0, "published": stamp, "title": "A2"},
+            {"source": "Club A", "priority": 1.0, "published": stamp, "title": "A3"},
+            {"source": "Insider", "priority": 1.4, "published": stamp, "title": "I1"},
+            {"source": "Insider", "priority": 1.4, "published": stamp, "title": "I2"},
+            {"source": "Romano", "priority": 1.35, "published": stamp, "title": "R1"},
+        ]
+        ordered = interleave_by_source(items)
+        self.assertEqual(
+            [item["title"] for item in ordered[:3]],
+            ["I1", "R1", "A1"],
+        )
+        self.assertEqual(len(ordered), len(items))
 
 
 class NewsRenderingTests(unittest.TestCase):
