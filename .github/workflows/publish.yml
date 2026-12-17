@@ -144,11 +144,10 @@ jobs:
               for source in (remote, current)
           ]
           merged["last_match_list_poll_at"] = max(match_list_polls) if match_list_polls else ""
-          merged["active_bayern_fixture_id"] = (
-              current.get("active_bayern_fixture_id")
-              or remote.get("active_bayern_fixture_id")
-              or ""
-          )
+          if "active_bayern_fixture_id" in current:
+              merged["active_bayern_fixture_id"] = current.get("active_bayern_fixture_id") or ""
+          else:
+              merged["active_bayern_fixture_id"] = remote.get("active_bayern_fixture_id") or ""
 
           counter_fields = {
               "news_posts_today": "news_date",
