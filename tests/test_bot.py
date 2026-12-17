@@ -265,6 +265,30 @@ class TransferDeduplicationTests(unittest.TestCase):
             )
         )
 
+    def test_duplicate_is_detected_after_titles_are_translated_to_russian(self):
+        state = {
+            "seen_urls": [],
+            "seen_titles": ["Олисе и Урбиг вернутся в заявку на матч завтра"],
+            "seen_events": [
+                {
+                    "title": "Олисе и Урбиг вернутся в заявку на матч завтра",
+                    "source_title": "Olise and Urbig return to the Bayern squad tomorrow",
+                    "source_type": "transfer_media",
+                    "category": "Состав и травмы",
+                    "summary": "Олисе и Урбиг снова доступны для матча после восстановления.",
+                }
+            ],
+        }
+        item = {
+            "url": "https://example.com/second-outlet",
+            "title": "Олисе и Урбиг вернутся в заявку на матч завтра",
+            "source_title": "Olise and Urbig set to return to Bayern squad tomorrow",
+            "summary": "Олисе и Урбиг снова доступны для матча после восстановления.",
+            "category": "Состав и травмы",
+            "source_type": "transfer_media",
+        }
+        self.assertTrue(is_duplicate_item(item, state, self.people))
+
     def test_denial_can_be_published_as_update(self):
         state = {
             "seen_urls": [],
@@ -920,6 +944,7 @@ class PhotoPublishingTests(unittest.TestCase):
         self.assertIn("Официальный источник", caption)
         self.assertIn("Фото: <b>FC Bayern</b>", caption)
         self.assertEqual(caption.count("Бавария продлила контракт"), 1)
+        self.assertIn("@DUNENFOOTBALL ❤️🤍", caption)
         self.assertLessEqual(len(caption), 1024)
 
     def test_photo_sender_calls_telegram_send_photo(self):
@@ -951,6 +976,15 @@ class PhotoPublishingTests(unittest.TestCase):
         self.assertLessEqual(len(excerpt), 55)
 
 class ChannelBrandingTests(unittest.TestCase):
+    def test_editorial_excerpt_preserves_clean_paragraph_breaks(self):
+        excerpt = editorial_excerpt(
+            "Олисе вернулся к тренировкам после повреждения. Это подтверждено клубом.\n\n"
+            "Ожидается, что он сможет помочь команде в следующем матче.",
+            500,
+        )
+        self.assertIn("\n\n", excerpt)
+        self.assertTrue(excerpt.startswith("Олисе вернулся к тренировкам"))
+
     def test_already_set_title_and_description_are_treated_as_success(self):
         state = {"channel_branding_applied": False}
         with patch(
@@ -1007,6 +1041,8 @@ class RenderingAndFairnessTests(unittest.TestCase):
         self.assertNotIn("#", post)
         self.assertNotIn("https://", post)
         self.assertNotIn("⚽", post)
+        self.assertIn("🔴 BAYERN", post)
+        self.assertIn("@DUNENFOOTBALL ❤️🤍", post)
 
     def test_transfer_post_discloses_no_official_club_confirmation(self):
         item = {
