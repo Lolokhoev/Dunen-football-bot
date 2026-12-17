@@ -578,6 +578,36 @@ def resolve_google_news_url(value: str, title: str = "") -> str:
     return str(decoded.get("decoded_url", "")).strip()
 
 
+def extract_telegram_message_image(node: Any, source: dict[str, Any]) -> str:
+    allowed = list(source.get("image_allowed_domains", []))
+    candidates: list[str] = []
+    for image in node.select("img"):
+        image_url = image.get("src") or image.get("data-src")
+        if image_url:
+            candidates.append(str(image_url))
+    for selector in (
+        ".tgme_widget_message_photo_wrap",
+        ".tgme_widget_message_video_thumb",
+        ".tgme_widget_message_document_thumb",
+    ):
+        for media in node.select(selector):
+            style = str(media.get("style", ""))
+            matches = re.findall(
+                r"url\((?:['\"])?(https?://[^'\")]+)(?:['\"])?\)",
+                style,
+                flags=re.IGNORECASE,
+            )
+            candidates.extend(matches)
+            for attr in ("data-src", "src"):
+                if media.get(attr):
+                    candidates.append(str(media.get(attr)))
+    for candidate in candidates:
+        resolved = valid_image_url(candidate, "https://t.me/", allowed)
+        if resolved:
+            return resolved
+    return ""
+
+
 def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[dict[str, Any]]:
     soup = BeautifulSoup(content, "html.parser")
     rows: list[dict[str, Any]] = []
@@ -635,6 +665,7 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
         if not link:
             continue
 
+        image_url = extract_telegram_message_image(node, source)
         rows.append({
             "title": title,
             "summary": body,
@@ -651,6 +682,9 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
             "allowed_domains": ["t.me"],
             "telegram_full_post": True,
             "bayern_dedicated": False,
+            "image_url": image_url,
+            "image_credit": str(source.get("image_credit") or source.get("reporter_label") or source.get("name", "Telegram")),
+            "image_allowed_domains": list(source.get("image_allowed_domains", [])),
         })
 
     log.info("%s: %d публикаций о «Баварии».", source.get("name"), len(rows))
