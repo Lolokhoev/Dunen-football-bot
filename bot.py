@@ -1924,7 +1924,7 @@ def highlightly_matches_for_date(
     state: dict[str, Any],
 ) -> list[dict[str, Any]]:
     matches: list[dict[str, Any]] = []
-    for side in ("homeTeamName", "awayTeamName"):
+    for side in ("homeTeamId", "awayTeamId"):
         rows = highlightly_get(
             "/matches",
             {
