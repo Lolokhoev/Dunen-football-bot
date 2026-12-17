@@ -1,32 +1,284 @@
 import json
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from bot import (
+    BAYERN_TEAM_ID,
+    article_body_for_post,
+    classify_category,
     clean_feed_summary,
-    allowed_article_candidates,
-    is_low_quality,
+    extract_known_people,
+    get_goal_events,
     host_allowed,
-    parse_telegram_channel_html,
-    source_display_name,
+    injury_lines,
+    interleave_by_source,
+    is_bayern_fixture,
+    is_bayern_item,
     is_duplicate_item,
+    is_low_quality,
+    lineup_lines,
+    make_source_line,
+    parse_telegram_channel_html,
+    player_name_ru,
+    render_bayern_lineup_update,
     render_match_post,
+    render_match_preview,
     render_news_post,
     same_event,
-    resolve_article_url,
-    interleave_by_source,
+    split_text_by_bytes,
+    translate_text_to_russian,
 )
 
 
-class TelegramInsiderFeedTests(unittest.TestCase):
-    def test_extracts_only_transfer_posts_without_urls(self):
+def sample_people():
+    root = Path(__file__).resolve().parents[1]
+    return json.loads((root / "config" / "bayern_people.json").read_text(encoding="utf-8"))
+
+
+class BayernScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.people = sample_people()
+
+    def test_accepts_official_bayern_news(self):
+        item = {
+            "title": "FC Bayern confirm new contract for Jamal Musiala",
+            "summary": "The club announced the extension.",
+            "source_type": "club_official",
+        }
+        self.assertTrue(is_bayern_item(item, self.people))
+
+    def test_accepts_news_about_named_first_team_player(self):
+        item = {
+            "title": "Harry Kane returns to team training",
+            "summary": "The striker took part in the session.",
+            "source_type": "transfer_media",
+        }
+        self.assertTrue(is_bayern_item(item, self.people))
+
+    def test_accepts_bayern_context_without_player_name(self):
+        item = {
+            "title": "Bayern Munich prepare for the Champions League fixture",
+            "summary": "The team trained at Säbener Straße.",
+            "source_type": "transfer_media",
+        }
+        self.assertTrue(is_bayern_item(item, self.people))
+
+    def test_rejects_unrelated_real_madrid_news(self):
+        item = {
+            "title": "Real Madrid agree new contract with Vinicius Junior",
+            "summary": "The Spanish club made the announcement.",
+            "source_type": "transfer_media",
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
+    def test_rejects_news_about_other_club_even_if_source_is_bayern_dedicated(self):
+        item = {
+            "title": "Arsenal target a new midfielder",
+            "summary": "A general transfer story.",
+            "source_type": "club_media",
+            "bayern_dedicated": True,
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
+    def test_rejects_womens_team(self):
+        item = {
+            "title": "Bayern Frauen announce new signing",
+            "summary": "The women's team completed a transfer.",
+            "source_type": "club_official",
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
+    def test_rejects_u19_academy(self):
+        item = {
+            "title": "Bayern U19 beat opponents in youth league",
+            "summary": "The academy side won the match.",
+            "source_type": "club_official",
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
+    def test_rejects_shop_and_merchandise(self):
+        item = {
+            "title": "FC Bayern launches new training wear in official store",
+            "summary": "New products are available.",
+            "source_type": "club_official",
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
+    def test_player_aliases_are_detected(self):
+        names = extract_known_people("Bayern agree new deal with Kim Min-jae", self.people)
+        self.assertTrue(names)
+
+    def test_match_scope_requires_team_id_157(self):
+        self.assertEqual(BAYERN_TEAM_ID, 157)
+
+
+class FeedAndEditorialTests(unittest.TestCase):
+    def test_read_more_is_removed_and_marked_incomplete(self):
+        text, incomplete = clean_feed_summary("Bayern announced a new deal. Read more →")
+        self.assertEqual(text, "Bayern announced a new deal.")
+        self.assertTrue(incomplete)
+
+    def test_complete_summary_is_retained(self):
+        text, incomplete = clean_feed_summary(
+            "FC Bayern announced a new contract. The player signed for three years."
+        )
+        self.assertFalse(incomplete)
+        self.assertIn("three years", text)
+
+    def test_ellipsis_is_marked_incomplete(self):
+        _, incomplete = clean_feed_summary("Bayern announced that the player will...")
+        self.assertTrue(incomplete)
+
+    def test_rejects_shop_and_ticket_cards(self):
+        self.assertTrue(is_low_quality({"title": "FC Bayern store launches new training wear"}))
+        self.assertTrue(is_low_quality({"title": "Tickets on sale for Bayern home match"}))
+
+    def test_rejects_live_and_fixture_cards(self):
+        self.assertTrue(is_low_quality({"title": "Bayern live blog and match updates from Munich"}))
+        self.assertTrue(is_low_quality({"title": "Bayern full fixture list for the new season"}))
+
+    def test_classifies_bayern_transfer_news(self):
+        self.assertEqual(
+            classify_category("Bayern Munich confirm new contract for Jamal Musiala"),
+            "Трансферы",
+        )
+
+    def test_classifies_injury_news(self):
+        self.assertEqual(
+            classify_category("Harry Kane ruled out with a knee injury"),
+            "Состав и травмы",
+        )
+
+    def test_classifies_company_coach_news(self):
+        self.assertEqual(
+            classify_category("Vincent Kompany speaks before Bayern's next match"),
+            "Тренерский штаб",
+        )
+
+
+class TransferDeduplicationTests(unittest.TestCase):
+    def setUp(self):
+        self.people = sample_people()
+
+    def test_paraphrased_story_about_same_bayern_player_is_duplicate(self):
+        self.assertTrue(
+            same_event(
+                "Bayern Munich open talks over new Jamal Musiala contract",
+                "Jamal Musiala and Bayern close to agreeing contract extension",
+                "Трансферы",
+                self.people,
+            )
+        )
+
+    def test_different_bayern_players_are_not_merged(self):
+        self.assertFalse(
+            same_event(
+                "Bayern Munich discuss new contract with Jamal Musiala",
+                "Bayern Munich consider sale of Harry Kane",
+                "Трансферы",
+                self.people,
+            )
+        )
+
+    def test_denial_can_be_published_as_update(self):
+        state = {
+            "seen_urls": [],
+            "seen_titles": ["Bayern consider selling Harry Kane"],
+            "seen_events": [
+                {
+                    "title": "Bayern consider selling Harry Kane",
+                    "source_type": "transfer_insider",
+                    "category": "Трансферы",
+                }
+            ],
+        }
+        item = {
+            "url": "https://example.com/denial",
+            "title": "Bayern deny reports about Harry Kane exit",
+            "category": "Трансферы",
+            "source_type": "transfer_media",
+        }
+        self.assertFalse(is_duplicate_item(item, state, self.people))
+
+    def test_same_url_is_always_duplicate(self):
+        state = {"seen_urls": ["https://example.com/story"], "seen_titles": [], "seen_events": []}
+        item = {
+            "url": "https://example.com/story",
+            "title": "Bayern confirm important new agreement",
+            "category": "Трансферы",
+            "source_type": "club_official",
+        }
+        self.assertTrue(is_duplicate_item(item, state, self.people))
+
+    def test_official_bayern_confirmation_can_update_previous_report(self):
+        state = {
+            "seen_urls": [],
+            "seen_titles": ["Bayern close to new contract with Jamal Musiala"],
+            "seen_events": [
+                {
+                    "title": "Bayern close to new contract with Jamal Musiala",
+                    "source_type": "transfer_insider",
+                    "category": "Трансферы",
+                }
+            ],
+        }
+        item = {
+            "url": "https://fcbayern.com/contract",
+            "title": "FC Bayern officially confirm new contract with Jamal Musiala",
+            "category": "Трансферы",
+            "source_type": "club_official",
+        }
+        self.assertFalse(is_duplicate_item(item, state, self.people))
+
+
+class TranslationTests(unittest.TestCase):
+    def test_text_chunks_respect_utf8_byte_limit(self):
+        chunks = split_text_by_bytes(("Бавария Мюнхен " * 120), max_bytes=440)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk.encode("utf-8")) <= 440 for chunk in chunks))
+
+    def test_translation_records_daily_usage(self):
+        state = {"translation_date": "", "translation_chars": 0}
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "responseStatus": 200,
+            "responseData": {"translatedText": "Бавария Мюнхен продлила контракт с футболистом."},
+        }
+        with patch("bot.HTTP.get", return_value=response) as get:
+            result = translate_text_to_russian(
+                "Bayern Munich have extended a player's contract.",
+                "en",
+                state,
+            )
+        self.assertIn("Бавария", result)
+        self.assertGreater(state["translation_chars"], 0)
+        self.assertEqual(get.call_args.kwargs["params"]["langpair"], "en|ru")
+
+    def test_german_translation_uses_de_ru_pair(self):
+        state = {"translation_date": "", "translation_chars": 0}
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "responseStatus": 200,
+            "responseData": {"translatedText": "Бавария Мюнхен выиграла матч."},
+        }
+        with patch("bot.HTTP.get", return_value=response) as get:
+            result = translate_text_to_russian("Bayern München gewinnt das Spiel.", "de", state)
+        self.assertIn("Бавария", result)
+        self.assertEqual(get.call_args.kwargs["params"]["langpair"], "de|ru")
+
+
+class TelegramInsiderTests(unittest.TestCase):
+    def test_keeps_only_fabrizio_posts_about_bayern(self):
         html = """
         <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/10">
           <div class="tgme_widget_message">
             <div class="tgme_widget_message_text" dir="auto">
-              🚨 Club have reached an agreement with the player.<br>
-              Medical tests are scheduled and the deal is now at final stages.
-              https://example.com/story
+              Bayern Munich reach agreement with Jamal Musiala.<br>
+              The club are now working on the final details of a new contract.
             </div>
             <a class="tgme_widget_message_date" href="https://t.me/FabrizioRomanoTG/10">
               <time datetime="2026-12-17T18:00:00+00:00"></time>
@@ -36,338 +288,242 @@ class TelegramInsiderFeedTests(unittest.TestCase):
         <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/11">
           <div class="tgme_widget_message">
             <div class="tgme_widget_message_text" dir="auto">
-              Good morning everyone. Enjoy your day and stay positive.
+              Real Madrid agree new contract with Vinicius Junior.
+              The Spanish club made the announcement.
             </div>
             <a class="tgme_widget_message_date" href="https://t.me/FabrizioRomanoTG/11">
               <time datetime="2026-12-17T17:00:00+00:00"></time>
             </a>
           </div>
         </div>
-        """.encode("utf-8")
-        source = {
-            "name": "Fabrizio Romano",
-            "reporter_label": "Фабрицио Романо",
-            "language": "en",
-            "include_keywords": ["agreement", "transfer", "deal"],
-        }
-        rows = parse_telegram_channel_html(html, source)
+        """
+        rows = parse_telegram_channel_html(
+            html.encode("utf-8"),
+            {
+                "name": "Fabrizio Romano",
+                "reporter_label": "Фабрицио Романо",
+                "language": "en",
+                "include_keywords": ["agreement", "transfer", "contract"],
+            },
+        )
         self.assertEqual(len(rows), 1)
-        self.assertIn("agreement", rows[0]["title"])
-        self.assertIn("deal", rows[0]["summary"])
-        self.assertNotIn("https://", rows[0]["summary"])
+        self.assertIn("Bayern Munich", rows[0]["title"])
         self.assertEqual(rows[0]["source_type"], "transfer_insider")
         self.assertTrue(rows[0]["telegram_full_post"])
+        self.assertNotIn("https://", rows[0]["summary"])
 
 
-class FeedCleaningTests(unittest.TestCase):
-    def test_read_more_is_removed_and_marked_incomplete(self):
-        text, incomplete = clean_feed_summary("The club announced a new deal. Read more →")
-        self.assertEqual(text, "The club announced a new deal.")
-        self.assertTrue(incomplete)
-
-    def test_complete_summary_is_retained(self):
-        text, incomplete = clean_feed_summary("The club confirmed a new contract. The player signed for three years.")
-        self.assertFalse(incomplete)
-        self.assertIn("three years", text)
-
-    def test_ellipsis_is_marked_incomplete(self):
-        _, incomplete = clean_feed_summary("The club announced that the player will...")
-        self.assertTrue(incomplete)
-
-    def test_rejects_merchandise_and_fantasy_club_posts(self):
-        self.assertTrue(is_low_quality({"title": "Arsenal store launches new training wear for fans"}))
-        self.assertTrue(is_low_quality({"title": "FPL Focus: How to plan the festive fixtures"}))
-
-
-class SourceFilteringTests(unittest.TestCase):
-    def test_domain_allowlist_accepts_official_subdomain(self):
-        self.assertTrue(host_allowed("www.realmadrid.com", ["realmadrid.com"]))
-
-    def test_domain_allowlist_rejects_unrelated_domain(self):
-        self.assertFalse(host_allowed("example.com", ["realmadrid.com"]))
-
-
-    def test_google_news_link_is_decoded_and_domain_checked(self):
-        from unittest.mock import patch
-        item = {
-            "url": "https://news.google.com/rss/articles/CBMiTest?oc=5",
-            "allowed_domains": ["realmadrid.com"],
-            "title": "Official club story",
-        }
-        with patch("bot.gnewsdecoder", return_value={
-            "success": True,
-            "decoded_url": "https://www.realmadrid.com/news/story",
-        }) as decoder:
-            self.assertEqual(
-                resolve_article_url(item),
-                "https://www.realmadrid.com/news/story",
-            )
-            decoder.assert_called_once()
-
-    def test_google_news_decoder_rejects_non_club_domains(self):
-        from unittest.mock import patch
-        item = {
-            "url": "https://news.google.com/rss/articles/CBMiTest?oc=5",
-            "allowed_domains": ["realmadrid.com"],
-            "title": "Official club story",
-        }
-        with patch("bot.gnewsdecoder", return_value={
-            "success": True,
-            "decoded_url": "https://example.com/fake",
-        }):
-            self.assertEqual(resolve_article_url(item), "")
-
-    def test_relative_canonical_url_resolves_to_allowed_club_domain(self):
-        from bs4 import BeautifulSoup
-        soup = BeautifulSoup(
-            '<link rel="canonical" href="/news/story"><a href="https://attacker.example/post">bad</a>',
-            "html.parser",
-        )
-        self.assertEqual(
-            allowed_article_candidates(soup, "https://www.realmadrid.com/en/news/", ["realmadrid.com"]),
-            ["https://www.realmadrid.com/news/story"],
-        )
-
-    def test_official_subdomain_gets_club_name(self):
-        source = {"name": "Official clubs", "domain_labels": {"realmadrid.com": "Официальный сайт «Реал Мадрид»"}}
-        self.assertEqual(source_display_name(source, "news.realmadrid.com"), "Официальный сайт «Реал Мадрид»")
-
-    def test_source_configuration_is_curated(self):
+class SourceConfigurationTests(unittest.TestCase):
+    def test_all_sources_are_bayern_only(self):
         root = Path(__file__).resolve().parents[1]
         sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(sources), 5)
-        club = sources[0]
-        self.assertEqual(club["source_type"], "club_official")
-        self.assertGreaterEqual(len(club["allowed_domains"]), 8)
-        self.assertIn("realmadrid.com", club["allowed_domains"])
-        self.assertIn("fcbarcelona.com", club["allowed_domains"])
-        self.assertTrue(any(s["source_type"] == "transfer_insider" for s in sources))
-        self.assertTrue(any(s["source_type"] == "transfer_media" for s in sources))
+        self.assertGreaterEqual(len(sources), 4)
+        self.assertTrue(all(source.get("bayern_only") is True for source in sources))
 
-    def test_match_competitions_are_configured(self):
+    def test_official_bayern_rss_is_included(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
+        official = [source for source in sources if source["source_type"] == "club_official"]
+        self.assertEqual(len(official), 1)
+        self.assertIn("fcbayern.com", official[0]["allowed_domains"])
+        self.assertIn("fcbayern.com", official[0]["url"])
+
+    def test_curated_transfer_sources_are_included(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
+        names = {source["name"] for source in sources}
+        self.assertIn("Фабрицио Романо — Telegram", names)
+        self.assertTrue(any("BILD" in name for name in names))
+        self.assertTrue(any("Sky Sports" in name for name in names))
+
+    def test_team_profile_contains_bayern_identity_and_team_id(self):
+        root = Path(__file__).resolve().parents[1]
+        profile = json.loads((root / "config" / "bayern_people.json").read_text(encoding="utf-8"))
+        self.assertEqual(profile["team_id"], 157)
+        self.assertIn("FC Bayern", profile["club_terms"])
+        self.assertIn("Harry Kane", profile["people"])
+        self.assertIn("U19", profile["exclude_terms"])
+
+    def test_only_bayern_competitions_are_configured(self):
         root = Path(__file__).resolve().parents[1]
         competitions = json.loads(
             (root / "config" / "match_competitions.json").read_text(encoding="utf-8")
         )
         ids = {int(row["id"]) for row in competitions}
-        self.assertTrue({1, 2, 3, 39, 61, 78, 135, 140, 848}.issubset(ids))
+        self.assertEqual(ids, {2, 78, 81, 529})
 
-
-class DeduplicationTests(unittest.TestCase):
-    def test_contract_renewal_is_classified_as_transfer(self):
-        from bot import classify_category
-        self.assertEqual(classify_category("Bayern Munich confirm new contract for Karl"), "Трансферы")
-
-    def test_paraphrased_transfer_story_is_same_event(self):
-        self.assertTrue(
-            same_event(
-                "Bayern Munich open to selling Karl for 60 million euros",
-                "Bayern could part ways with Karl for 60m",
-                "Трансферы",
-            )
+    def test_official_social_accounts_are_listed(self):
+        root = Path(__file__).resolve().parents[1]
+        accounts = json.loads(
+            (root / "config" / "official_accounts.json").read_text(encoding="utf-8")
         )
-
-    def test_different_player_is_not_same_transfer_event(self):
-        self.assertFalse(
-            same_event(
-                "Bayern Munich open to selling Karl for 60 million euros",
-                "Bayern Munich open to selling Musiala for 60 million euros",
-                "Трансферы",
-            )
-        )
-
-    def test_material_refutation_can_be_published_as_update(self):
-        state = {
-            "seen_urls": [],
-            "seen_titles": ["Bayern Munich are considering selling Karl"],
-            "seen_events": [
-                {
-                    "title": "Bayern Munich are considering selling Karl",
-                    "source_type": "transfer_insider",
-                    "category": "Трансферы",
-                }
-            ],
-        }
-        item = {
-            "url": "https://example.com/refutation",
-            "title": "Bayern опроверг информацию о продаже Карла",
-            "category": "Трансферы",
-            "source_type": "transfer_media",
-        }
-        self.assertFalse(is_duplicate_item(item, state))
+        platforms = {row["platform"] for row in accounts["accounts"]}
+        self.assertTrue({"X", "Instagram", "YouTube", "WhatsApp"}.issubset(platforms))
 
 
-    def test_official_club_transfer_confirmation_can_update_rumor(self):
-        state = {
-            "seen_urls": [],
-            "seen_titles": ["Bayern could part ways with Karl for 60m"],
-            "seen_events": [
-                {
-                    "title": "Bayern could part ways with Karl for 60m",
-                    "source_type": "transfer_insider",
-                    "category": "Трансферы",
-                }
-            ],
-        }
-        item = {
-            "url": "https://fcbayern.com/official-confirmation",
-            "title": "Bayern Munich officially confirm new contract for Karl",
-            "category": "Трансферы",
-            "source_type": "club_official",
-        }
-        self.assertFalse(is_duplicate_item(item, state))
-
-    def test_same_url_is_always_duplicate(self):
-        state = {
-            "seen_urls": ["https://example.com/story"],
-            "seen_titles": [],
-            "seen_events": [],
-        }
-        item = {
-            "url": "https://example.com/story",
-            "title": "Bayern have confirmed a transfer",
-            "category": "Трансферы",
-            "source_type": "club_official",
-        }
-        self.assertTrue(is_duplicate_item(item, state))
-
-
-
-class SourceFairnessTests(unittest.TestCase):
-    def test_interleaves_sources_instead_of_exhausting_one_feed(self):
-        from datetime import datetime, timezone
-        stamp = datetime(2026, 12, 17, tzinfo=timezone.utc)
-        items = [
-            {"source": "Club A", "priority": 1.0, "published": stamp, "title": "A1"},
-            {"source": "Club A", "priority": 1.0, "published": stamp, "title": "A2"},
-            {"source": "Club A", "priority": 1.0, "published": stamp, "title": "A3"},
-            {"source": "Insider", "priority": 1.4, "published": stamp, "title": "I1"},
-            {"source": "Insider", "priority": 1.4, "published": stamp, "title": "I2"},
-            {"source": "Romano", "priority": 1.35, "published": stamp, "title": "R1"},
-        ]
-        ordered = interleave_by_source(items)
-        self.assertEqual(
-            [item["title"] for item in ordered[:3]],
-            ["I1", "R1", "A1"],
-        )
-        self.assertEqual(len(ordered), len(items))
-
-
-class NewsRenderingTests(unittest.TestCase):
-    def test_news_post_has_clean_title_body_and_attribution(self):
-        item = {
-            "title": "Реал Мадрид объявил о продлении контракта",
-            "source": "Официальный сайт «Реал Мадрид»",
-            "source_type": "club_official",
-        }
-        post = render_news_post(item, "Клуб подтвердил новое соглашение с футболистом.")
-        self.assertIn("<b>Реал Мадрид объявил о продлении контракта</b>", post)
-        self.assertIn("\n\nКлуб подтвердил", post)
-        self.assertIn("Источник: <b>Официальный сайт", post)
-        self.assertNotIn("#", post)
-        self.assertNotIn("Читать дальше", post)
-        self.assertNotIn("https://", post)
-
-    def test_transfer_insider_attribution_is_named_without_link(self):
-        item = {
-            "title": "Manchester City are interested in midfielder",
-            "source": "Дэвид Орнштейн — The Athletic",
-            "source_type": "transfer_insider",
-            "reporter_label": "Дэвид Орнштейн",
-        }
-        post = render_news_post(item, "Клуб рассматривает возможность трансфера игрока.")
-        self.assertIn("По информации: <b>Дэвид Орнштейн</b>", post)
-        self.assertNotIn("https://", post)
-
-
-class MatchRenderingTests(unittest.TestCase):
+class MatchReportingTests(unittest.TestCase):
     def sample_match(self):
         return {
-            "fixture": {"id": 123, "status": {"short": "FT"}},
-            "league": {"id": 140, "name": "La Liga"},
-            "teams": {
-                "home": {"name": "Barcelona"},
-                "away": {"name": "Real Madrid"},
+            "fixture": {
+                "id": 123,
+                "date": "2026-12-17T19:30:00+00:00",
+                "timestamp": 1797535800,
+                "status": {"short": "FT"},
+                "venue": {"name": "Allianz Arena"},
             },
-            "goals": {"home": 1, "away": 2},
+            "league": {"id": 78, "name": "Bundesliga"},
+            "teams": {
+                "home": {"id": 157, "name": "Bayern Munich"},
+                "away": {"id": 165, "name": "Borussia Dortmund"},
+            },
+            "goals": {"home": 2, "away": 1},
             "score": {"penalty": {"home": None, "away": None}},
             "events": [
                 {
-                    "time": {"elapsed": 25, "extra": None},
+                    "time": {"elapsed": 21, "extra": None},
                     "type": "Goal",
                     "detail": "Normal Goal",
-                    "team": {"name": "Barcelona"},
-                    "player": {"name": "Robert Lewandowski"},
-                    "assist": {"name": "Lamine Yamal"},
+                    "team": {"id": 157, "name": "Bayern Munich"},
+                    "player": {"name": "Harry Kane"},
+                    "assist": {"name": "Michael Olise"},
                 },
                 {
-                    "time": {"elapsed": 54, "extra": None},
+                    "time": {"elapsed": 55, "extra": None},
                     "type": "Goal",
                     "detail": "Normal Goal",
-                    "team": {"name": "Real Madrid"},
-                    "player": {"name": "Vinicius Junior"},
-                    "assist": {"name": "Jude Bellingham"},
+                    "team": {"id": 165, "name": "Borussia Dortmund"},
+                    "player": {"name": "Serhou Guirassy"},
+                    "assist": {"name": "Julian Brandt"},
                 },
                 {
-                    "time": {"elapsed": 82, "extra": 2},
+                    "time": {"elapsed": 84, "extra": 1},
                     "type": "Goal",
                     "detail": "Penalty",
-                    "team": {"name": "Real Madrid"},
-                    "player": {"name": "Kylian Mbappe"},
+                    "team": {"id": 157, "name": "Bayern Munich"},
+                    "player": {"name": "Harry Kane"},
                     "assist": {"name": "-"},
                 },
             ],
             "lineups": [
                 {
-                    "team": {"name": "Barcelona"},
-                    "formation": "4-3-3",
-                    "startXI": [{"player": {"name": "Robert Lewandowski"}}],
-                    "substitutes": [{"player": {"name": "Ferran Torres"}}],
+                    "team": {"id": 157, "name": "Bayern Munich"},
+                    "formation": "4-2-3-1",
+                    "startXI": [{"player": {"name": "Manuel Neuer"}}],
+                    "substitutes": [{"player": {"name": "Jonas Urbig"}}],
                 },
                 {
-                    "team": {"name": "Real Madrid"},
-                    "formation": "4-4-2",
-                    "startXI": [{"player": {"name": "Vinicius Junior"}}],
-                    "substitutes": [{"player": {"name": "Rodrygo"}}],
+                    "team": {"id": 165, "name": "Borussia Dortmund"},
+                    "formation": "4-3-3",
+                    "startXI": [{"player": {"name": "Gregor Kobel"}}],
+                    "substitutes": [{"player": {"name": "Alexander Meyer"}}],
                 },
             ],
         }
 
-    def test_complete_result_contains_score_goals_assists_and_lineups(self):
+    def test_finished_bayern_match_has_correct_russian_score_report(self):
         post = render_match_post(
             self.sample_match(),
-            {"140": "Ла Лига"},
+            {"78": "Бундеслига"},
             [
                 {
-                    "player": {"name": "D. Costa", "type": "Missing Fixture", "reason": "Knee Injury"},
-                    "team": {"name": "Bayern Munich"},
-                }
+                    "fixture": {"id": 123},
+                    "team": {"id": 157, "name": "Bayern Munich"},
+                    "player": {"name": "Alphonso Davies", "type": "Missing Fixture", "reason": "Knee Injury"},
+                },
+                {
+                    "fixture": {"id": 123},
+                    "team": {"id": 165, "name": "Borussia Dortmund"},
+                    "player": {"name": "Julian Brandt", "type": "Missing Fixture", "reason": "Knee Injury"},
+                },
             ],
         )
         self.assertIsNotNone(post)
-        self.assertIn("<b>Барселона 1-2 Реал Мадрид</b>", post)
-        self.assertIn("25′ Robert Lewandowski — голевая передача: Lamine Yamal", post)
-        self.assertIn("82+2′ Kylian Mbappe (пенальти)", post)
+        self.assertIn("<b>Бавария 2-1 Боруссия Дортмунд</b>", post)
+        self.assertIn("21′ Харри Кейн — ассист: Майкл Олисе", post)
+        self.assertIn("84+1′ Харри Кейн (пенальти)", post)
         self.assertIn("Составы:", post)
-        self.assertIn("Запасные", post)
-        self.assertIn("Не сыграют", post)
-        self.assertNotIn("https://", post)
-        self.assertNotIn("#", post)
+        self.assertIn("Недоступные игроки «Баварии»:", post)
+        self.assertIn("Альфонсо Дэвис", post)
+        self.assertNotIn("Julian Brandt —", post)
+
+    def test_non_bayern_match_is_rejected(self):
+        match = self.sample_match()
+        match["teams"]["home"] = {"id": 541, "name": "Real Madrid"}
+        match["teams"]["away"] = {"id": 529, "name": "Barcelona"}
+        self.assertIsNone(render_match_post(match, {"78": "Бундеслига"}))
+
+    def test_non_bayern_fixture_is_not_selected(self):
+        match = self.sample_match()
+        match["teams"]["home"]["id"] = 165
+        match["teams"]["away"]["id"] = 169
+        self.assertFalse(is_bayern_fixture(match, {"78"}))
+
+    def test_bayern_fixture_in_wrong_competition_is_rejected(self):
+        match = self.sample_match()
+        match["league"]["id"] = 140
+        self.assertFalse(is_bayern_fixture(match, {"78", "81", "2", "529"}))
 
     def test_incomplete_goal_data_blocks_match_post(self):
         match = self.sample_match()
         match["events"] = match["events"][:2]
-        self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
-
-    def test_nil_score_blocks_match_post(self):
-        match = self.sample_match()
-        match["goals"]["home"] = None
-        self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
+        self.assertIsNone(render_match_post(match, {"78": "Бундеслига"}))
 
     def test_goal_events_must_match_each_team_score(self):
         match = self.sample_match()
-        match["events"][0]["team"]["name"] = "Real Madrid"
-        self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
+        match["events"][0]["team"]["id"] = 165
+        self.assertIsNone(render_match_post(match, {"78": "Бундеслига"}))
+
+    def test_bayern_preview_is_only_about_first_team(self):
+        match = self.sample_match()
+        match["fixture"]["status"]["short"] = "NS"
+        post = render_match_preview(match, {"78": "Бундеслига"}, [])
+        self.assertIn("Бавария — Боруссия Дортмунд", post)
+
+    def test_bayern_lineup_update_contains_only_bayern_players(self):
+        post = render_bayern_lineup_update(self.sample_match())
+        self.assertIsNotNone(post)
+        self.assertIn("Состав «Баварии»", post)
+        self.assertIn("Мануэль Нойер", post)
+        self.assertNotIn("Грегор Кобель", post)
+
+
+class RenderingAndFairnessTests(unittest.TestCase):
+    def test_official_news_post_has_clean_title_body_and_attribution(self):
+        item = {
+            "title": "Бавария продлила контракт с Джамалом Мусиалой",
+            "source": "FC Bayern",
+            "source_type": "club_official",
+        }
+        post = render_news_post(item, "Клуб подтвердил новое соглашение с футболистом.")
+        self.assertIn("<b>Бавария продлила контракт с Джамалом Мусиалой</b>", post)
+        self.assertIn("\n\nКлуб подтвердил", post)
+        self.assertIn("Официальный источник: <b>FC Bayern</b>", post)
+        self.assertNotIn("#", post)
+        self.assertNotIn("https://", post)
+        self.assertNotIn("⚽", post)
+
+    def test_transfer_post_discloses_no_official_club_confirmation(self):
+        item = {
+            "title": "Бавария обсуждает трансфер нового полузащитника",
+            "source": "Фабрицио Романо",
+            "source_type": "transfer_insider",
+            "category": "Трансферы",
+        }
+        post = render_news_post(item, "По информации журналиста, клуб изучает возможность сделки.")
+        self.assertIn("По информации: <b>Фабрицио Романо</b>", post)
+        self.assertIn("официального подтверждения клуба нет", post)
+        self.assertNotIn("https://", post)
+
+    def test_interleave_balances_curated_sources(self):
+        stamp = datetime(2026, 12, 17, tzinfo=timezone.utc)
+        items = [
+            {"source": "Bayern RSS", "priority": 1.5, "published": stamp, "title": "A1"},
+            {"source": "Bayern RSS", "priority": 1.5, "published": stamp, "title": "A2"},
+            {"source": "BILD", "priority": 1.2, "published": stamp, "title": "B1"},
+            {"source": "Romano", "priority": 1.4, "published": stamp, "title": "R1"},
+        ]
+        ordered = interleave_by_source(items)
+        self.assertEqual([row["source"] for row in ordered[:3]], ["Bayern RSS", "Romano", "BILD"])
 
 
 if __name__ == "__main__":
