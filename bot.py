@@ -501,7 +501,7 @@ def resolve_google_news_url(value: str, title: str = "") -> str:
     if normal_host(value) != "news.google.com":
         return value
     try:
-        decoded = gnewsdecoder(value, timeout=12.0)
+        decoded = gnewsdecoder(value, timeout=7.0)
     except Exception as exc:
         log.info("Не удалось декодировать Google News ссылку «%s»: %s", title, exc)
         return ""
@@ -615,13 +615,15 @@ def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[st
         return []
 
     try:
-        response = HTTP.get(
+        feed_client = requests if source.get("source_type") == "club_official" else HTTP
+        feed_timeout = (5, 10) if source.get("source_type") == "club_official" else (8, 15)
+        response = feed_client.get(
             url,
             headers={
                 "User-Agent": USER_AGENT,
                 "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
             },
-            timeout=(8, 20),
+            timeout=feed_timeout,
         )
         response.raise_for_status()
         parsed = feedparser.parse(response.content)
@@ -1118,7 +1120,7 @@ def publish_news(
     translation_count = 0
 
     for raw_item in fresh_items:
-        if sent >= max_posts or article_fetches >= 10:
+        if sent >= max_posts or article_fetches >= 5:
             break
         if is_low_quality(raw_item):
             continue
