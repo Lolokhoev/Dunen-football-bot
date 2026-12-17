@@ -1269,7 +1269,7 @@ def minute_label(time_data: dict[str, Any]) -> str:
 def get_goal_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         event for event in events
-        if str(event.get("type", "")).lower() == "goal"
+        if str(event.get("type", "")).lower() in {"goal", "own goal", "penalty"}
         and "missed penalty" not in str(event.get("detail", "")).lower()
         and "shootout" not in str(event.get("comments", "")).lower()
         and "shootout" not in str(event.get("detail", "")).lower()
@@ -1524,13 +1524,6 @@ def render_match_preview(
     if venue:
         lines.append(html.escape("Стадион: " + venue))
 
-    absences = injury_lines(injuries or [])
-    if absences:
-        lines.extend(["", "Недоступные игроки «Баварии»:"])
-        lines.extend(html.escape(line) for line in absences)
-    else:
-        lines.extend(["", "Подтверждённый список отсутствующих игроков пока не получен."])
-
     post = "\n".join(lines)
     return post if len(post) <= MAX_TELEGRAM_CHARS else None
 
@@ -1589,35 +1582,319 @@ def render_bayern_lineup_update(match: dict[str, Any]) -> str | None:
     return post if len(post) <= MAX_TELEGRAM_CHARS else None
 
 
-def api_football_get(
+HIGHLIGHTLY_BASE_URL = "https://soccer.highlightly.net"
+HIGHLIGHTLY_MAX_REQUESTS_PER_DAY = 90
+HIGHLIGHTLY_BAYERN_NAME = "Bayern München"
+
+
+def highlightly_get(
     endpoint: str,
     params: dict[str, Any],
     api_key: str,
-) -> list[dict[str, Any]] | None:
+    state: dict[str, Any],
+) -> Any:
+    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date().isoformat()
+    if state.get("highlightly_date") != today:
+        state["highlightly_date"] = today
+        state["highlightly_requests"] = 0
+
+    limit = max(
+        10,
+        int(os.getenv("HIGHLIGHTLY_MAX_REQUESTS_PER_DAY", HIGHLIGHTLY_MAX_REQUESTS_PER_DAY)),
+    )
+    used = int(state.get("highlightly_requests", 0))
+    if used >= limit:
+        log.warning("Достигнут внутренний лимит Highlightly: %d/%d запросов за сутки.", used, limit)
+        return None
+
     try:
         response = HTTP.get(
-            API_FOOTBALL_URL + endpoint,
+            HIGHLIGHTLY_BASE_URL + endpoint,
             params=params,
-            headers={"x-apisports-key": api_key, "User-Agent": USER_AGENT},
+            headers={
+                "x-rapidapi-key": api_key,
+                "User-Agent": USER_AGENT,
+                "Accept": "application/json",
+            },
             timeout=(8, 20),
         )
-        response.raise_for_status()
-        payload = response.json()
-        errors = payload.get("errors")
-        if errors:
-            log.warning("API-Football %s вернул ошибку: %s", endpoint, errors)
-            return None
+        state["highlightly_requests"] = used + 1
         remaining = response.headers.get("x-ratelimit-requests-remaining")
         if remaining is not None:
-            log.info("API-Football: осталось запросов на сегодня: %s", remaining)
-        rows = payload.get("response", [])
-        return rows if isinstance(rows, list) else None
+            log.info("Highlightly: осталось запросов в окне провайдера: %s", remaining)
+
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, dict) and payload.get("error"):
+            log.warning("Highlightly %s вернул ошибку: %s", endpoint, payload.get("error"))
+            return None
+
+        if isinstance(payload, dict) and "data" in payload:
+            plan = payload.get("plan") or {}
+            message = str(plan.get("message", "")).strip()
+            if message:
+                log.info("Highlightly plan: %s", message)
+            data = payload.get("data")
+            return data if isinstance(data, list) else data
+
+        return payload
     except (requests.RequestException, ValueError, TypeError) as exc:
-        log.warning("API-Football %s недоступен: %s", endpoint, exc)
+        log.warning("Highlightly %s недоступен: %s", endpoint, exc)
         return None
 
 
-def publish_bayern_matches(
+def parse_highlightly_score(value: Any) -> tuple[int, int] | None:
+    if value is None:
+        return None
+    match = re.search(r"^\s*(\d+)\s*[-:]\s*(\d+)\s*$", str(value))
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def parse_highlightly_minute(value: Any) -> dict[str, int] | None:
+    if value is None:
+        return None
+    match = re.search(r"^\s*(\d+)(?:\s*\+\s*(\d+))?\s*['′]?\s*$", str(value))
+    if not match:
+        return None
+    return {
+        "elapsed": int(match.group(1)),
+        "extra": int(match.group(2)) if match.group(2) else 0,
+    }
+
+
+def highlightly_status_code(value: str) -> str:
+    return {
+        "Finished": "FT",
+        "Finished after penalties": "PEN",
+        "Finished after extra time": "AET",
+        "Not started": "NS",
+        "To be announced": "TBD",
+        "First half": "LIVE",
+        "Half time": "HT",
+        "Second half": "LIVE",
+        "Extra time": "ET",
+        "Break time": "ET",
+        "Penalties": "PEN_LIVE",
+        "In progress": "LIVE",
+        "Suspended": "SUSP",
+        "Interrupted": "INT",
+        "Postponed": "PST",
+        "Cancelled": "CANC",
+        "Abandoned": "ABD",
+        "Awarded": "AWD",
+    }.get(str(value), "UNK")
+
+
+def normalize_highlightly_team(team: dict[str, Any]) -> dict[str, Any]:
+    original_name = plain_text(team.get("name", ""))
+    normalized = normalized_text(original_name)
+    bayern_names = {
+        "bayern munchen", "bayern münchen", "bayern munich",
+        "fc bayern", "fc bayern munchen", "fc bayern münchen",
+    }
+    team_id = BAYERN_TEAM_ID if normalized in bayern_names else team.get("id")
+    return {"id": team_id, "name": original_name}
+
+
+def normalize_highlightly_lineups(
+    lineup_payload: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    if not isinstance(lineup_payload, dict):
+        return []
+
+    result: list[dict[str, Any]] = []
+    for side in ("homeTeam", "awayTeam"):
+        team = lineup_payload.get(side) or {}
+        if not team:
+            continue
+        normalized_team = normalize_highlightly_team(team)
+        initial = team.get("initialLineup") or []
+        flattened = [
+            player
+            for row in initial
+            for player in (row if isinstance(row, list) else [row])
+            if isinstance(player, dict) and player.get("name")
+        ]
+        starters = [
+            {"player": {"name": plain_text(player.get("name", ""))}}
+            for player in flattened
+        ]
+        substitutes = [
+            {"player": {"name": plain_text(player.get("name", ""))}}
+            for player in (team.get("substitutes") or [])
+            if isinstance(player, dict) and player.get("name")
+        ]
+        result.append({
+            "team": normalized_team,
+            "formation": plain_text(team.get("formation", "")),
+            "startXI": starters,
+            "substitutes": substitutes,
+        })
+    return result
+
+
+def normalize_highlightly_match(
+    summary: dict[str, Any],
+    detail: dict[str, Any] | None = None,
+    lineup_payload: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    raw = detail if isinstance(detail, dict) and detail else summary
+    home_raw = raw.get("homeTeam") or summary.get("homeTeam") or {}
+    away_raw = raw.get("awayTeam") or summary.get("awayTeam") or {}
+    home = normalize_highlightly_team(home_raw)
+    away = normalize_highlightly_team(away_raw)
+
+    if BAYERN_TEAM_ID not in {home.get("id"), away.get("id")}:
+        return None
+
+    state = raw.get("state") or summary.get("state") or {}
+    scores = state.get("score") or {}
+    current_score = parse_highlightly_score(scores.get("current"))
+    if current_score is None:
+        return None
+
+    home_score, away_score = current_score
+    events: list[dict[str, Any]] = []
+    for event in raw.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        event_type = str(event.get("type", "")).strip()
+        type_lower = event_type.lower()
+        if type_lower in {"goal", "own goal", "penalty"}:
+            normalized_type = "Goal"
+        else:
+            normalized_type = event_type
+
+        event_team = normalize_highlightly_team(event.get("team") or {})
+        minute = parse_highlightly_minute(event.get("time"))
+        player = plain_text(event.get("player", ""))
+        assist = plain_text(event.get("assist", ""))
+        if not minute:
+            minute = {"elapsed": 0, "extra": 0}
+
+        detail_label = ""
+        if type_lower == "own goal":
+            detail_label = "Own Goal"
+        elif type_lower == "penalty":
+            detail_label = "Penalty"
+
+        events.append({
+            "time": minute,
+            "type": normalized_type,
+            "detail": detail_label,
+            "comments": "",
+            "team": event_team,
+            "player": {"name": player},
+            "assist": {"name": assist},
+        })
+
+    league_raw = raw.get("league") or summary.get("league") or {}
+    league_name = plain_text(league_raw.get("name", ""))
+    competition_names = {
+        "Bundesliga": "Бундеслига",
+        "DFB Pokal": "Кубок Германии",
+        "DFB-Pokal": "Кубок Германии",
+        "German Cup": "Кубок Германии",
+        "UEFA Champions League": "Лига чемпионов УЕФА",
+        "Champions League": "Лига чемпионов УЕФА",
+        "DFL-Supercup": "Суперкубок Германии",
+        "Supercup": "Суперкубок Германии",
+    }
+    competition = competition_names.get(league_name, league_name or "Футбол")
+
+    date_value = raw.get("date") or summary.get("date") or ""
+    try:
+        kickoff_dt = datetime.fromisoformat(str(date_value).replace("Z", "+00:00"))
+        timestamp = int(kickoff_dt.timestamp())
+        iso_date = kickoff_dt.astimezone(timezone.utc).isoformat()
+    except (ValueError, TypeError, OverflowError):
+        kickoff_dt = None
+        timestamp = 0
+        iso_date = ""
+
+    penalty_score = parse_highlightly_score(scores.get("penalties"))
+    penalties = {
+        "home": penalty_score[0] if penalty_score else None,
+        "away": penalty_score[1] if penalty_score else None,
+    }
+
+    normalized_lineups = normalize_highlightly_lineups(lineup_payload)
+    venue = raw.get("venue") or {}
+    status_description = plain_text(state.get("description", "Unknown"))
+
+    return {
+        "fixture": {
+            "id": raw.get("id", summary.get("id")),
+            "date": iso_date,
+            "timestamp": timestamp,
+            "status": {"short": highlightly_status_code(status_description)},
+            "venue": {"name": plain_text(venue.get("name", ""))},
+        },
+        "teams": {"home": home, "away": away},
+        "goals": {"home": home_score, "away": away_score},
+        "score": {"penalty": penalties},
+        "league": {"id": str(league_raw.get("id", "")), "name": competition},
+        "events": events,
+        "lineups": normalized_lineups,
+        "state_description": status_description,
+    }
+
+
+def is_highlightly_bayern_match(match: dict[str, Any]) -> bool:
+    names = {
+        normalized_text((match.get("homeTeam") or {}).get("name", "")),
+        normalized_text((match.get("awayTeam") or {}).get("name", "")),
+    }
+    return bool(names & {
+        "bayern munchen",
+        "bayern münchen",
+        "bayern munich",
+        "fc bayern",
+        "fc bayern munchen",
+        "fc bayern münchen",
+    })
+
+
+def is_allowed_highlightly_competition(
+    match: dict[str, Any],
+    competitions: list[dict[str, Any]],
+) -> bool:
+    league_name = normalized_text((match.get("league") or {}).get("name", ""))
+    aliases = set()
+    for row in competitions:
+        aliases.add(normalized_text(row.get("name", "")))
+        for alias in row.get("aliases", []):
+            aliases.add(normalized_text(alias))
+    return league_name in aliases
+
+
+def highlightly_matches_for_date(
+    date_value: str,
+    api_key: str,
+    state: dict[str, Any],
+) -> list[dict[str, Any]]:
+    matches: list[dict[str, Any]] = []
+    for side in ("homeTeamName", "awayTeamName"):
+        rows = highlightly_get(
+            "/matches",
+            {
+                "date": date_value,
+                side: HIGHLIGHTLY_BAYERN_NAME,
+                "timezone": TIMEZONE_NAME,
+                "limit": 20,
+                "offset": 0,
+            },
+            api_key,
+            state,
+        )
+        if isinstance(rows, list):
+            matches.extend(row for row in rows if isinstance(row, dict))
+    return matches
+
+
+def publish_bayern_matches_highlightly(
     state: dict[str, Any],
     token: str,
     chat_id: str,
@@ -1625,157 +1902,155 @@ def publish_bayern_matches(
     competitions: list[dict[str, Any]],
     dry_run: bool,
 ) -> int:
-    season = int(os.getenv("API_SEASON", "2026"))
-    competition_names = {str(row["id"]): str(row["name"]) for row in competitions}
-    allowed_competitions = set(competition_names)
-
     today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date()
-    from_date = (today - timedelta(days=2)).isoformat()
-    to_date = (today + timedelta(days=1)).isoformat()
-    fixtures = api_football_get(
-        "/fixtures",
-        {
-            "team": BAYERN_TEAM_ID,
-            "season": season,
-            "from": from_date,
-            "to": to_date,
-            "timezone": TIMEZONE_NAME,
-        },
-        api_key,
-    )
-    if fixtures is None:
-        return 0
-
-    relevant = [
-        row for row in fixtures
-        if is_bayern_fixture(row, allowed_competitions)
+    dates = [
+        (today - timedelta(days=1)).isoformat(),
+        today.isoformat(),
+        (today + timedelta(days=1)).isoformat(),
     ]
-    if not relevant:
-        log.info("В выбранном окне нет матчей первой команды «Баварии».")
+
+    summaries: dict[str, dict[str, Any]] = {}
+    for date_value in dates:
+        rows = highlightly_matches_for_date(date_value, api_key, state)
+        for row in rows:
+            match_id = str(row.get("id", ""))
+            if not match_id:
+                continue
+            if not is_highlightly_bayern_match(row):
+                continue
+            if not is_allowed_highlightly_competition(row, competitions):
+                continue
+            summaries[match_id] = row
+
+    log.info("Highlightly: найдено матчей первой команды Bayern: %d.", len(summaries))
+    if not summaries:
         return 0
-
-    ids = [
-        str((row.get("fixture") or {}).get("id"))
-        for row in relevant
-        if (row.get("fixture") or {}).get("id")
-    ]
-    details = api_football_get(
-        "/fixtures",
-        {"ids": "-".join(ids[:20]), "timezone": TIMEZONE_NAME},
-        api_key,
-    )
-    if details is None:
-        return 0
-
-    injury_rows: list[dict[str, Any]] = []
-    injury_day = today.isoformat()
-    if state.get("last_injury_check_date") != injury_day:
-        result = api_football_get(
-            "/injuries",
-            {"team": BAYERN_TEAM_ID, "season": season},
-            api_key,
-        )
-        if result is not None:
-            injury_rows = result
-            state["last_injury_check_date"] = injury_day
-            write_state(state)
-    else:
-        injury_rows = state.get("cached_injuries", [])
-
-    if injury_rows:
-        state["cached_injuries"] = injury_rows
-        write_state(state)
 
     seen_results = set(str(x) for x in state.get("seen_fixture_ids", []))
     seen_previews = set(str(x) for x in state.get("seen_preview_fixture_ids", []))
     seen_lineups = set(str(x) for x in state.get("seen_lineup_fixture_ids", []))
+    cached_lineups = state.get("cached_lineups", {})
     max_posts = max(0, int(os.getenv("MAX_MATCH_POSTS_PER_RUN", DEFAULT_MAX_MATCH_POSTS)))
     sent = 0
+    now = datetime.now(ZoneInfo(TIMEZONE_NAME))
 
-    details.sort(key=lambda row: (row.get("fixture") or {}).get("timestamp", 0))
-    now_ts = int(datetime.now(timezone.utc).timestamp())
+    def publish(post: str, fixture_id: str, kind: str) -> bool:
+        nonlocal sent
+        if dry_run:
+            print("\n" + "=" * 50 + "\n" + post + "\n")
+        else:
+            try:
+                send_telegram(token, chat_id, post)
+            except (requests.RequestException, RuntimeError) as exc:
+                log.error("Не подтверждена отправка Bayern %s %s: %s", kind, fixture_id, exc)
+                return False
+            if kind == "итог":
+                state.setdefault("seen_fixture_ids", []).append(fixture_id)
+                seen_results.add(fixture_id)
+            elif kind == "превью":
+                state.setdefault("seen_preview_fixture_ids", []).append(fixture_id)
+                seen_previews.add(fixture_id)
+            elif kind == "состав":
+                state.setdefault("seen_lineup_fixture_ids", []).append(fixture_id)
+                seen_lineups.add(fixture_id)
+            write_state(state)
+            log.info("Опубликовано обновление Bayern (%s): %s", kind, fixture_id)
+            time.sleep(1)
+        sent += 1
+        return True
 
-    for match in details:
+    ordered = sorted(
+        summaries.values(),
+        key=lambda row: str(row.get("date", "")),
+    )
+
+    for summary in ordered:
         if sent >= max_posts:
             break
-        if not is_bayern_fixture(match, allowed_competitions):
-            continue
 
-        fixture = match.get("fixture") or {}
-        fixture_id = str(fixture.get("id", ""))
+        fixture_id = str(summary.get("id", ""))
         if not fixture_id:
             continue
 
-        status = str((fixture.get("status") or {}).get("short", ""))
-        injuries_for_fixture = [
-            row for row in injury_rows
-            if (
-                (row.get("fixture") or {}).get("id") in (None, (fixture.get("id")))
-                and (row.get("team") or {}).get("id") in (None, BAYERN_TEAM_ID)
+        status = plain_text((summary.get("state") or {}).get("description", "Unknown"))
+        date_value = str(summary.get("date", ""))
+        try:
+            kickoff = datetime.fromisoformat(date_value.replace("Z", "+00:00")).astimezone(
+                ZoneInfo(TIMEZONE_NAME)
             )
-        ]
+        except (ValueError, TypeError):
+            kickoff = None
 
-        if status in FINAL_STATUSES and fixture_id not in seen_results:
-            post = render_match_post(match, competition_names, injuries_for_fixture)
-            if not post:
-                log.warning("Результат матча %s пропущен: не хватает полных данных по голам.", fixture_id)
+        hours_until = (kickoff - now).total_seconds() / 3600 if kickoff else 9999
+        finished = status in {
+            "Finished", "Finished after penalties", "Finished after extra time",
+        }
+        not_started = status in {"Not started", "To be announced"}
+
+        if finished and fixture_id not in seen_results:
+            detail = highlightly_get(
+                f"/matches/{fixture_id}", {}, api_key, state
+            )
+            if not isinstance(detail, dict):
+                log.warning("Highlightly не вернул подробности завершённого матча %s.", fixture_id)
                 continue
-            if dry_run:
-                print("\n" + "=" * 50 + "\n" + post + "\n")
-            else:
-                try:
-                    send_telegram(token, chat_id, post)
-                except (requests.RequestException, RuntimeError) as exc:
-                    log.error("Не подтверждена отправка результата матча %s: %s", fixture_id, exc)
-                    break
-                state.setdefault("seen_fixture_ids", []).append(fixture_id)
-                write_state(state)
-                log.info("Опубликован итог матча «Баварии»: %s", fixture_id)
-                time.sleep(1)
-            seen_results.add(fixture_id)
-            sent += 1
+
+            lineup_payload = cached_lineups.get(fixture_id)
+            if not lineup_payload:
+                lineup_payload = highlightly_get(
+                    f"/lineups/{fixture_id}", {}, api_key, state
+                )
+
+            normalized = normalize_highlightly_match(summary, detail, lineup_payload)
+            if not normalized:
+                continue
+            post = render_match_post(normalized, {})
+            if not post:
+                log.warning(
+                    "Финальный отчёт Bayern %s пропущен: события голов не совпали со счётом.",
+                    fixture_id,
+                )
+                continue
+            if not publish(post, fixture_id, "итог"):
+                break
             continue
 
-        kickoff = int(fixture.get("timestamp") or 0)
-        hours_until = (kickoff - now_ts) / 3600 if kickoff else 9999
-        if status == "NS" and 0 <= hours_until <= 36 and fixture_id not in seen_previews:
-            preview = render_match_preview(match, competition_names, injuries_for_fixture)
-            if preview:
-                if dry_run:
-                    print("\n" + "=" * 50 + "\n" + preview + "\n")
-                else:
-                    try:
-                        send_telegram(token, chat_id, preview)
-                    except (requests.RequestException, RuntimeError) as exc:
-                        log.error("Не подтверждена отправка превью матча %s: %s", fixture_id, exc)
-                        break
-                    state.setdefault("seen_preview_fixture_ids", []).append(fixture_id)
-                    write_state(state)
-                    log.info("Опубликовано превью матча «Баварии»: %s", fixture_id)
-                    time.sleep(1)
-                seen_previews.add(fixture_id)
-                sent += 1
-                continue
+        if not not_started or not kickoff:
+            continue
 
-        if status == "NS" and 0 <= hours_until <= 2 and fixture_id not in seen_lineups:
-            lineup_post = render_bayern_lineup_update(match)
-            if lineup_post:
-                if dry_run:
-                    print("\n" + "=" * 50 + "\n" + lineup_post + "\n")
-                else:
-                    try:
-                        send_telegram(token, chat_id, lineup_post)
-                    except (requests.RequestException, RuntimeError) as exc:
-                        log.error("Не подтверждена отправка состава матча %s: %s", fixture_id, exc)
-                        break
-                    state.setdefault("seen_lineup_fixture_ids", []).append(fixture_id)
-                    write_state(state)
-                    log.info("Опубликован стартовый состав «Баварии»: %s", fixture_id)
-                    time.sleep(1)
-                seen_lineups.add(fixture_id)
-                sent += 1
+        # The provider exposes confirmed lineups from 40 minutes before kickoff
+        # until 120 minutes after the match starts.
+        if -2.0 <= hours_until <= 0.75 and fixture_id not in seen_lineups:
+            lineup_payload = highlightly_get(
+                f"/lineups/{fixture_id}", {}, api_key, state
+            )
+            if isinstance(lineup_payload, dict):
+                normalized = normalize_highlightly_match(summary, None, lineup_payload)
+                if normalized:
+                    cached_lineups[fixture_id] = lineup_payload
+                    state["cached_lineups"] = cached_lineups
+                    lineup_post = render_bayern_lineup_update(normalized)
+                    if lineup_post:
+                        if not publish(lineup_post, fixture_id, "состав"):
+                            break
+                        write_state(state)
+                        continue
 
-    log.info("Матчи «Баварии»: опубликовано %d обновлений.", sent)
+        if 0 <= hours_until <= 36 and fixture_id not in seen_previews:
+            normalized = normalize_highlightly_match(summary)
+            if normalized:
+                preview = render_match_preview(normalized, {})
+                if preview:
+                    if not publish(preview, fixture_id, "превью"):
+                        break
+
+    log.info(
+        "Highlightly Bayern: опубликовано %d обновлений; запросов сегодня %d/%d.",
+        sent,
+        int(state.get("highlightly_requests", 0)),
+        HIGHLIGHTLY_MAX_REQUESTS_PER_DAY,
+    )
+    write_state(state)
     return sent
 
 
@@ -1806,14 +2081,16 @@ def run(dry_run: bool = False) -> int:
 
     news_sent = publish_news(sources, state, token, chat_id, people, dry_run)
 
-    api_key = os.getenv("API_FOOTBALL_KEY", "").strip()
+    highlightly_key = os.getenv("HIGHLIGHTLY_API_KEY", "").strip()
     match_sent = 0
-    if api_key:
-        match_sent = publish_bayern_matches(
-            state, token, chat_id, api_key, competitions, dry_run
+    if highlightly_key:
+        match_sent = publish_bayern_matches_highlightly(
+            state, token, chat_id, highlightly_key, competitions, dry_run
         )
     else:
-        log.warning("Матчевые отчёты выключены: не задан API_FOOTBALL_KEY.")
+        log.warning(
+            "Матчевые отчёты пока выключены: добавь бесплатный HIGHLIGHTLY_API_KEY в GitHub Secrets."
+        )
 
     if not dry_run:
         write_state(state)
