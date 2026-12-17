@@ -470,6 +470,7 @@ class HighlightlyAdapterTests(unittest.TestCase):
         self.assertEqual(len(get_goal_events(normalized["events"])), 3)
         post = render_match_post(normalized, {})
         self.assertIn("<b>Бавария 2-1 Боруссия Дортмунд</b>", post)
+        self.assertIn("Харри Кейн", post)
 
     def test_scoreless_future_fixture_can_be_normalized_for_preview(self):
         match = self.sample_highlightly_match("Not started", "")
@@ -491,6 +492,11 @@ class HighlightlyAdapterTests(unittest.TestCase):
         self.assertEqual(team_id, 8888)
         self.assertEqual(state["highlightly_team_id"], 8888)
         request.assert_called_once()
+
+
+    def test_provider_short_name_aliases_translate_into_russian(self):
+        self.assertEqual(player_name_ru("H. Kane"), "Харри Кейн")
+        self.assertEqual(player_name_ru("M. Olise"), "Майкл Олисе")
 
     def test_cached_highlightly_team_id_avoids_an_extra_request(self):
         state = {"highlightly_team_id": 8888}
