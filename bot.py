@@ -777,6 +777,7 @@ def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[st
                 "bayern_dedicated": bool(source.get("bayern_dedicated", False)),
                 "image_url": image_url,
                 "image_credit": str(source.get("image_credit") or source_display_name(source, domain)),
+                "image_allowed_domains": list(source.get("image_allowed_domains", [])) or allowed_domains,
             })
 
         log.info(
@@ -905,8 +906,6 @@ def extract_jsonld_article_image(soup: BeautifulSoup) -> str:
                 found = walk(child)
                 if found:
                     return found
-        elif isinstance(value, str) and value.startswith(("https://", "http://")):
-            return value
         return ""
 
     for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
