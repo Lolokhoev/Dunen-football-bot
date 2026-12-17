@@ -62,6 +62,10 @@ class SourceFilteringTests(unittest.TestCase):
 
 
 class DeduplicationTests(unittest.TestCase):
+    def test_contract_renewal_is_classified_as_transfer(self):
+        from bot import classify_category
+        self.assertEqual(classify_category("Bayern Munich confirm new contract for Karl"), "Трансферы")
+
     def test_paraphrased_transfer_story_is_same_event(self):
         self.assertTrue(
             same_event(
@@ -115,7 +119,7 @@ class DeduplicationTests(unittest.TestCase):
         }
         item = {
             "url": "https://fcbayern.com/official-confirmation",
-            "title": "Бавария официально продлила контракт с Карлом",
+            "title": "Bayern Munich officially confirm new contract for Karl",
             "category": "Трансферы",
             "source_type": "club_official",
         }
