@@ -218,6 +218,37 @@ def news_label(title: str, summary: str) -> str:
     return ""
 
 
+LOW_QUALITY_PATTERNS = [
+    r"\blive(?: stream| coverage| updates?)?\b",
+    r"\bwatch (?:live|now|the )",
+    r"\bmatch (?:centre|center|tracker)\b",
+    r"\bteam news\b",
+    r"\bconfirmed line[- ]?ups?\b",
+    r"\bline[- ]?ups?\b",
+    r"\bfixtures?\b",
+    r"\bhighlights?\b",
+    r"\bpress conference live\b",
+    r"в прямом эфире|прямая трансляция|смотреть онлайн|текстовая трансляция",
+    r"составы команд|стартовые составы|предматчевый расклад|расписание матчей",
+    r"календарь матчей|результаты матчей за день|обзор тура",
+]
+
+
+def is_low_quality(item: dict[str, Any]) -> bool:
+    title = plain_text(item.get("title", ""))
+    summary = plain_text(item.get("summary", ""))
+    combined = (title + " " + summary).lower()
+    if len(title) < 18 or len(title.split()) < 4:
+        return True
+    if re.search(r"[📺▶️🔴]", title):
+        return True
+    if any(re.search(pattern, combined, flags=re.IGNORECASE) for pattern in LOW_QUALITY_PATTERNS):
+        return True
+    if re.match(r"^(?:новости команд|team news|live blog|live updates)\b", title, flags=re.IGNORECASE):
+        return True
+    return False
+
+
 def render_post(item: dict[str, Any]) -> str:
     label = news_label(item["title"], item["summary"])
     lines: list[str] = []
@@ -287,9 +318,14 @@ def run(dry_run: bool = False) -> int:
         raise RuntimeError("Не заданы TELEGRAM_BOT_TOKEN и/или TELEGRAM_CHAT_ID в GitHub Secrets.")
 
     sent = 0
+    filtered_count = 0
     for raw_item in all_items:
         if sent >= max_posts:
             break
+        if is_low_quality(raw_item):
+            filtered_count += 1
+            log.info("Пропущен неинформативный материал: %s (%s)", raw_item["title"], raw_item["source"])
+            continue
         item = prepare_item(raw_item)
         if not item:
             continue
@@ -309,6 +345,7 @@ def run(dry_run: bool = False) -> int:
             time.sleep(1)
         sent += 1
 
+    log.info("Фильтр качества: пропущено %d материалов.", filtered_count)
     log.info("%s: %d новостей.", "Тестовый просмотр" if dry_run else "Готово", sent)
     if not dry_run and sent == 0:
         log.info("Новых публикаций нет.")
