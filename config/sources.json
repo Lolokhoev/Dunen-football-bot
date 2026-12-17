@@ -1,5 +1,19 @@
 [
   {
+    "name": "FC Bayern — резервная официальная лента",
+    "url": "https://news.google.com/rss/search?q=site%3Afcbayern.com+%28FC+Bayern+OR+Bayern+M%C3%BCnchen%29&hl=de&gl=DE&ceid=DE%3Ade",
+    "language": "de",
+    "source_type": "club_official",
+    "allowed_domains": [
+      "fcbayern.com"
+    ],
+    "domain_labels": {
+      "fcbayern.com": "FC Bayern"
+    },
+    "priority": 1.55,
+    "bayern_only": true
+  },
+  {
     "name": "FC Bayern — официальный сайт",
     "url": "https://fcbayern.com/de/api/rss/contentliste/news",
     "language": "de",
@@ -67,17 +81,6 @@
       "skysports.com"
     ],
     "priority": 1.1,
-    "bayern_only": true
-  },
-  {
-    "name": "Bavarian Football Works — профильное медиа",
-    "url": "https://www.bavarianfootballworks.com/rss/index.xml",
-    "language": "en",
-    "source_type": "club_media",
-    "allowed_domains": [
-      "bavarianfootballworks.com"
-    ],
-    "priority": 1,
     "bayern_only": true
   }
 ]
