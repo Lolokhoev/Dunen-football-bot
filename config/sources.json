@@ -1,77 +1,14 @@
 [
   {
-    "name": "Официальные сайты клубов",
-    "url": "https://news.google.com/rss/search?q=(site%3Arealmadrid.com%20OR%20site%3Afcbarcelona.com%20OR%20site%3Afcbayern.com%20OR%20site%3Amancity.com%20OR%20site%3Aliverpoolfc.com%20OR%20site%3Aarsenal.com%20OR%20site%3Amanutd.com%20OR%20site%3Apsg.fr%20OR%20site%3Ajuventus.com%20OR%20site%3Ainter.it%20OR%20site%3Aacmilan.com)&hl=en-US&gl=US&ceid=US:en",
-    "language": "en",
+    "name": "FC Bayern — официальный сайт",
+    "url": "https://fcbayern.com/de/api/rss/contentliste/news",
+    "language": "de",
     "source_type": "club_official",
     "allowed_domains": [
-      "realmadrid.com",
-      "fcbarcelona.com",
-      "fcbayern.com",
-      "mancity.com",
-      "liverpoolfc.com",
-      "arsenal.com",
-      "manutd.com",
-      "psg.fr",
-      "juventus.com",
-      "inter.it",
-      "acmilan.com"
+      "fcbayern.com"
     ],
-    "domain_labels": {
-      "realmadrid.com": "Официальный сайт «Реал Мадрид»",
-      "fcbarcelona.com": "Официальный сайт «Барселона»",
-      "fcbayern.com": "Официальный сайт «Бавария»",
-      "mancity.com": "Официальный сайт «Манчестер Сити»",
-      "liverpoolfc.com": "Официальный сайт «Ливерпуль»",
-      "arsenal.com": "Официальный сайт «Арсенал»",
-      "manutd.com": "Официальный сайт «Манчестер Юнайтед»",
-      "psg.fr": "Официальный сайт «ПСЖ»",
-      "juventus.com": "Официальный сайт «Ювентус»",
-      "inter.it": "Официальный сайт «Интер»",
-      "acmilan.com": "Официальный сайт «Милан»"
-    },
-    "priority": 1.35
-  },
-  {
-    "name": "Дэвид Орнштейн — The Athletic",
-    "url": "https://www.nytimes.com/athletic/rss/author/david-ornstein/",
-    "language": "en",
-    "source_type": "transfer_insider",
-    "reporter_label": "Дэвид Орнштейн",
-    "allowed_domains": [
-      "nytimes.com",
-      "theathletic.com"
-    ],
-    "include_keywords": [
-      "transfer",
-      "transfers",
-      "sign",
-      "signs",
-      "signed",
-      "signing",
-      "loan",
-      "bid",
-      "offer",
-      "interest",
-      "target",
-      "deal",
-      "contract",
-      "release clause",
-      "departure",
-      "exit",
-      "leave",
-      "leaving",
-      "linked",
-      "rumour",
-      "rumor",
-      "agreed",
-      "agrees",
-      "joins",
-      "move",
-      "wants to sell",
-      "wants to leave"
-    ],
-    "priority": 1.4
+    "priority": 1.5,
+    "bayern_only": true
   },
   {
     "name": "Фабрицио Романо — Telegram",
@@ -81,7 +18,6 @@
     "source_type": "transfer_insider",
     "reporter_label": "Фабрицио Романо",
     "include_keywords": [
-      "here we go",
       "transfer",
       "transfers",
       "deal",
@@ -93,93 +29,55 @@
       "bid",
       "offer",
       "interest",
-      "wants to leave",
       "set to join",
       "joins",
       "rumour",
       "rumor",
       "contract",
       "departure",
-      "medical"
+      "medical",
+      "here we go",
+      "release clause"
     ],
-    "priority": 1.35
+    "priority": 1.4,
+    "bayern_only": true
   },
   {
-    "name": "Transfermarkt",
-    "url": "https://www.transfermarkt.co.uk/rss/news",
-    "language": "en",
+    "name": "BILD — новости и трансферы «Баварии»",
+    "url": "https://news.google.com/rss/search?q=site%3Abild.de+%28%22FC+Bayern%22+OR+%22Bayern+M%C3%BCnchen%22%29+%28Transfer+OR+Vertrag+OR+Verletzung+OR+Kompany+OR+Musiala%29&hl=de&gl=DE&ceid=DE%3Ade",
+    "language": "de",
     "source_type": "transfer_media",
     "allowed_domains": [
-      "transfermarkt.co.uk"
+      "bild.de",
+      "sportbild.bild.de"
     ],
-    "include_keywords": [
-      "transfer",
-      "transfers",
-      "sign",
-      "signs",
-      "signed",
-      "signing",
-      "loan",
-      "bid",
-      "offer",
-      "interest",
-      "target",
-      "deal",
-      "contract",
-      "release clause",
-      "departure",
-      "exit",
-      "leave",
-      "leaving",
-      "linked",
-      "rumour",
-      "rumor",
-      "agreed",
-      "agrees",
-      "joins",
-      "move",
-      "wants to sell",
-      "wants to leave"
-    ],
-    "priority": 1.05
+    "domain_labels": {
+      "bild.de": "BILD",
+      "sportbild.bild.de": "SPORT BILD"
+    },
+    "priority": 1.25,
+    "bayern_only": true
   },
   {
-    "name": "Sky Sports — трансферы",
+    "name": "Sky Sports — трансферные новости",
     "url": "https://www.skysports.com/rss/11095",
     "language": "en",
     "source_type": "transfer_media",
     "allowed_domains": [
       "skysports.com"
     ],
-    "include_keywords": [
-      "transfer",
-      "transfers",
-      "sign",
-      "signs",
-      "signed",
-      "signing",
-      "loan",
-      "bid",
-      "offer",
-      "interest",
-      "target",
-      "deal",
-      "contract",
-      "release clause",
-      "departure",
-      "exit",
-      "leave",
-      "leaving",
-      "linked",
-      "rumour",
-      "rumor",
-      "agreed",
-      "agrees",
-      "joins",
-      "move",
-      "wants to sell",
-      "wants to leave"
+    "priority": 1.1,
+    "bayern_only": true
+  },
+  {
+    "name": "Bavarian Football Works — профильное медиа",
+    "url": "https://www.bavarianfootballworks.com/rss/current",
+    "language": "en",
+    "source_type": "club_media",
+    "allowed_domains": [
+      "bavarianfootballworks.com"
     ],
-    "priority": 1
+    "priority": 1,
+    "bayern_only": true
   }
 ]
