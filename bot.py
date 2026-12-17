@@ -177,6 +177,8 @@ def read_state() -> dict[str, Any]:
         if isinstance(data, dict):
             data.setdefault("seen_urls", [])
             data.setdefault("seen_titles", [])
+            data["seen_urls"] = list(dict.fromkeys(str(x) for x in data["seen_urls"] if x))[-MAX_STATE_ITEMS:]
+            data["seen_titles"] = list(dict.fromkeys(str(x) for x in data["seen_titles"] if x))[-MAX_STATE_ITEMS:]
             return data
     except (OSError, json.JSONDecodeError):
         pass
