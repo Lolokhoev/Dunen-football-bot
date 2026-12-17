@@ -1,30 +1,9 @@
 {
-  "seen_urls": [
-    "https://sportbild.bild.de/fussball/fc-bayern-muenchen/fc-bayern-hamann-bekommt-kontra-nach-kompany-abrechnung-sie-sind-sehr-verwoehnt-6b223f639d5e4c6ef35aa12a"
-  ],
-  "seen_titles": [
-    "«Бавария»: Хаманн получает отпор после критики в адрес Компани | «Они очень избалованы» — Sport Bild"
-  ],
-  "seen_events": [
-    {
-      "title": "«Бавария»: Хаманн получает отпор после критики в адрес Компани | «Они очень избалованы» — Sport Bild",
-      "source_type": "transfer_media",
-      "category": "Тренерский штаб",
-      "people": [],
-      "published": "2026-12-16T13:52:05+00:00"
-    }
-  ],
+  "highlightly_team_id": 8888,
+  "seen_urls": [],
+  "seen_titles": [],
+  "seen_events": [],
   "seen_fixture_ids": [],
   "seen_preview_fixture_ids": [],
-  "seen_lineup_fixture_ids": [],
-  "translation_date": "2026-12-17",
-  "translation_chars": 2469,
-  "news_date": "2026-12-17",
-  "news_posts_today": 1,
-  "last_news_published_at": "2026-12-17T20:35:57.631391+00:00",
-  "last_injury_check_date": "",
-  "channel_branding_applied": true,
-  "cached_lineups": {},
-  "highlightly_date": "",
-  "highlightly_requests": 0
+  "seen_lineup_fixture_ids": []
 }
