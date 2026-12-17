@@ -397,9 +397,25 @@ def is_bayern_relevant(text: str, people: dict[str, Any] | None = None) -> bool:
     )
 
 
+NON_FOOTBALL_PATTERNS = [
+    r"\\bviagogo\\b",
+    r"\\bticket(?:s|ing)?\\b.{0,90}\\b(?:resale|reselling|trading|scalping|court|lawsuit|legal dispute|ruling)\\b",
+    r"\\b(?:resale|reselling|trading|scalping|court|lawsuit|legal dispute|ruling)\\b.{0,90}\\bticket(?:s|ing)?\\b",
+    r"\\b(?:police|polizei|polizeieinsatz|sek(?:-einsatz)?|special forces|fire brigade|feuerwehr)\\b",
+    r"\\b(?:arson|set (?:himself|herself|themselves) on fire|threatens? to set .* on fire|threatens? to burn)\\b",
+    r"\\b(?:unknown man|unidentified man|masked man|unbekannter|vermummter)\\b",
+    r"\\b(?:criminal case|crime scene|criminal investigation|security incident|police operation)\\b",
+    r"\\b(?:anzünden|brandstiftung|sich anzünden|feuer legen)\\b",
+]
+
+
 def is_out_of_scope(text: str, people: dict[str, Any] | None = None) -> bool:
     profile = people or get_bayern_people()
-    return matches_any_term(text, profile.get("exclude_terms", []))
+    candidate = plain_text(text)
+    if matches_any_term(candidate, profile.get("exclude_terms", [])):
+        return True
+    lower = candidate.lower()
+    return any(re.search(pattern, lower, flags=re.IGNORECASE) for pattern in NON_FOOTBALL_PATTERNS)
 
 
 def is_bayern_item(item: dict[str, Any], people: dict[str, Any] | None = None) -> bool:
