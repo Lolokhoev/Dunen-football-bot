@@ -44,6 +44,9 @@ jobs:
       - name: Проверить редакционные правила
         run: python -m unittest discover -s tests -v
 
+      - name: Сохранить исходную историю
+        run: cp data/bayern_state.json /tmp/bayern_state_baseline.json
+
       - name: Собрать новости и результаты матчей
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -59,19 +62,98 @@ jobs:
           AUTO_REBRAND_CHANNEL: "true"
         run: python bot.py
 
-      - name: Сохранить историю публикаций
+      - name: Сохранить историю публикаций без конфликтов
         if: always()
         run: |
           if [ ! -d .git ] || [ ! -f data/bayern_state.json ]; then
             echo "История Bayern недоступна, пропускаю сохранение."
             exit 0
           fi
+
+          cp data/bayern_state.json /tmp/bayern_state_current.json
+          if [ ! -f /tmp/bayern_state_baseline.json ]; then
+            cp data/bayern_state.json /tmp/bayern_state_baseline.json
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git reset --hard origin/main
+
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          baseline = json.loads(Path("/tmp/bayern_state_baseline.json").read_text(encoding="utf-8"))
+          current = json.loads(Path("/tmp/bayern_state_current.json").read_text(encoding="utf-8"))
+          remote_path = Path("data/bayern_state.json")
+          remote = json.loads(remote_path.read_text(encoding="utf-8")) if remote_path.exists() else {}
+
+          merged = dict(remote)
+          list_fields = (
+              "seen_urls",
+              "seen_titles",
+              "seen_events",
+              "seen_fixture_ids",
+              "seen_preview_fixture_ids",
+              "seen_lineup_fixture_ids",
+          )
+
+          for field in list_fields:
+              values = []
+              for source in (baseline, remote, current):
+                  for value in source.get(field, []):
+                      if value not in values:
+                          values.append(value)
+              merged[field] = values[-2500:]
+
+          map_fields = ("cached_lineups",)
+          for field in map_fields:
+              value = {}
+              value.update(baseline.get(field, {}) or {})
+              value.update(remote.get(field, {}) or {})
+              value.update(current.get(field, {}) or {})
+              merged[field] = value
+
+          counter_fields = (
+              "news_posts_today",
+              "translation_chars",
+              "highlightly_requests",
+          )
+          for field in counter_fields:
+              candidates = []
+              for source in (baseline, remote, current):
+                  try:
+                      candidates.append(int(source.get(field, 0) or 0))
+                  except (TypeError, ValueError):
+                      candidates.append(0)
+              base, remote_value, current_value = candidates
+              merged[field] = base + max(remote_value - base, current_value - base, 0)
+
+          for field in (
+              "news_date",
+              "translation_date",
+              "highlightly_date",
+              "last_news_published_at",
+          ):
+              values = [str(source.get(field, "") or "") for source in (remote, current)]
+              merged[field] = max(values) if values else ""
+
+          merged["channel_branding_applied"] = bool(
+              baseline.get("channel_branding_applied")
+              or remote.get("channel_branding_applied")
+              or current.get("channel_branding_applied")
+          )
+
+          remote_path.parent.mkdir(parents=True, exist_ok=True)
+          remote_path.write_text(
+              json.dumps(merged, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
           git add data/bayern_state.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update published news history"
-            git fetch origin main
-            git rebase origin/main
+            git commit -m "Update Bayern publication history"
             git push origin HEAD:main
           fi
