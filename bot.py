@@ -2259,41 +2259,66 @@ def publish_bayern_matches_highlightly(
     competitions: list[dict[str, Any]],
     dry_run: bool,
 ) -> int:
-    provider_team_id = get_highlightly_bayern_team_id(api_key, state)
-    if provider_team_id is None:
-        return 0
+    now_utc = datetime.now(timezone.utc)
+    now_local = now_utc.astimezone(ZoneInfo(TIMEZONE_NAME))
+    list_interval = max(1, int(os.getenv("MATCH_REFRESH_INTERVAL_HOURS", "4")))
+    last_list_poll = state.get("last_match_list_poll_at", "")
+    cached_rows = state.get("cached_bayern_fixtures", [])
+    refresh_list = not isinstance(cached_rows, list) or not last_list_poll
 
-    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date()
-    dates = [
-        (today - timedelta(days=1)).isoformat(),
-        today.isoformat(),
-        (today + timedelta(days=1)).isoformat(),
-    ]
+    if last_list_poll:
+        try:
+            last_list_dt = datetime.fromisoformat(str(last_list_poll))
+            if last_list_dt.tzinfo is None:
+                last_list_dt = last_list_dt.replace(tzinfo=timezone.utc)
+            refresh_list = refresh_list or now_utc - last_list_dt >= timedelta(hours=list_interval)
+        except ValueError:
+            refresh_list = True
 
-    summaries: dict[str, dict[str, Any]] = {}
-    for date_value in dates:
-        rows = highlightly_matches_for_date(date_value, provider_team_id, api_key, state)
-        for row in rows:
-            match_id = str(row.get("id", ""))
-            if not match_id:
-                continue
-            if not is_highlightly_bayern_match(row):
-                continue
-            if not is_allowed_highlightly_competition(row, competitions):
-                continue
-            summaries[match_id] = row
+    if refresh_list:
+        provider_team_id = get_highlightly_bayern_team_id(api_key, state)
+        if provider_team_id is None:
+            return 0
 
-    log.info("Highlightly: найдено матчей первой команды Bayern: %d.", len(summaries))
-    if not summaries:
+        today = now_local.date()
+        dates = [
+            (today - timedelta(days=1)).isoformat(),
+            today.isoformat(),
+            (today + timedelta(days=1)).isoformat(),
+        ]
+
+        summaries: dict[str, dict[str, Any]] = {}
+        for date_value in dates:
+            rows = highlightly_matches_for_date(date_value, provider_team_id, api_key, state)
+            for row in rows:
+                match_id = str(row.get("id", ""))
+                if not match_id:
+                    continue
+                if not is_highlightly_bayern_match(row):
+                    continue
+                if not is_allowed_highlightly_competition(row, competitions):
+                    continue
+                summaries[match_id] = row
+
+        cached_rows = list(summaries.values())
+        state["cached_bayern_fixtures"] = cached_rows
+        state["last_match_list_poll_at"] = now_utc.isoformat()
+        write_state(state)
+        log.info("Highlightly: обновлён календарь Bayern, найдено матчей: %d.", len(cached_rows))
+
+    if not cached_rows:
+        log.info("Highlightly: в кэше нет матчей Bayern на ближайшие даты.")
         return 0
 
     seen_results = set(str(x) for x in state.get("seen_fixture_ids", []))
     seen_previews = set(str(x) for x in state.get("seen_preview_fixture_ids", []))
     seen_lineups = set(str(x) for x in state.get("seen_lineup_fixture_ids", []))
     cached_lineups = state.get("cached_lineups", {})
+    detail_poll_times = state.get("match_detail_poll_at_by_fixture", {})
+    lineup_poll_times = state.get("lineup_poll_at_by_fixture", {})
+    detail_interval = max(5, int(os.getenv("MATCH_DETAIL_INTERVAL_MINUTES", "10")))
     max_posts = max(0, int(os.getenv("MAX_MATCH_POSTS_PER_RUN", DEFAULT_MAX_MATCH_POSTS)))
     sent = 0
-    now = datetime.now(ZoneInfo(TIMEZONE_NAME))
 
     def publish(post: str, fixture_id: str, kind: str) -> bool:
         nonlocal sent
@@ -2308,6 +2333,8 @@ def publish_bayern_matches_highlightly(
             if kind == "итог":
                 state.setdefault("seen_fixture_ids", []).append(fixture_id)
                 seen_results.add(fixture_id)
+                if state.get("active_bayern_fixture_id") == fixture_id:
+                    state["active_bayern_fixture_id"] = ""
             elif kind == "превью":
                 state.setdefault("seen_preview_fixture_ids", []).append(fixture_id)
                 seen_previews.add(fixture_id)
@@ -2316,12 +2343,12 @@ def publish_bayern_matches_highlightly(
                 seen_lineups.add(fixture_id)
             write_state(state)
             log.info("Опубликовано обновление Bayern (%s): %s", kind, fixture_id)
-            time.sleep(1)
+            time.sleep(0.5)
         sent += 1
         return True
 
     ordered = sorted(
-        summaries.values(),
+        cached_rows,
         key=lambda row: str(row.get("date", "")),
     )
 
@@ -2342,30 +2369,84 @@ def publish_bayern_matches_highlightly(
         except (ValueError, TypeError):
             kickoff = None
 
-        hours_until = (kickoff - now).total_seconds() / 3600 if kickoff else 9999
+        hours_until = (kickoff - now_local).total_seconds() / 3600 if kickoff else 9999
         finished = status in {
             "Finished", "Finished after penalties", "Finished after extra time",
         }
+        live_states = {
+            "First half", "Half time", "Second half", "Extra time",
+            "Break time", "Penalties", "In progress",
+        }
         not_started = status in {"Not started", "To be announced"}
 
-        if finished and fixture_id not in seen_results:
-            detail = highlightly_get(
-                f"/matches/{fixture_id}", {}, api_key, state
-            )
-            if not isinstance(detail, dict):
-                log.warning("Highlightly не вернул подробности завершённого матча %s.", fixture_id)
-                continue
+        if not_started and kickoff and 0 <= hours_until <= 36 and fixture_id not in seen_previews:
+            normalized_preview = normalize_highlightly_match(summary)
+            if normalized_preview:
+                preview = render_match_preview(normalized_preview, {})
+                if preview and not publish(preview, fixture_id, "превью"):
+                    break
 
+        # A match close to kickoff becomes active. Its detail endpoint is polled
+        # on a separate 10-minute clock; the team schedule itself is only refreshed
+        # every four hours to protect the free API quota.
+        near_kickoff = kickoff is not None and -3.0 <= hours_until <= 3.0
+        active_id = str(state.get("active_bayern_fixture_id", "") or "")
+        should_poll_detail = (
+            near_kickoff
+            or active_id == fixture_id
+            or status in live_states
+            or (finished and fixture_id not in seen_results)
+        )
+        if not should_poll_detail:
+            continue
+
+        previous_detail_poll = detail_poll_times.get(fixture_id, "")
+        if previous_detail_poll:
+            try:
+                previous_dt = datetime.fromisoformat(str(previous_detail_poll))
+                if previous_dt.tzinfo is None:
+                    previous_dt = previous_dt.replace(tzinfo=timezone.utc)
+                if now_utc - previous_dt < timedelta(minutes=detail_interval):
+                    continue
+            except ValueError:
+                pass
+
+        detail_poll_times[fixture_id] = now_utc.isoformat()
+        state["match_detail_poll_at_by_fixture"] = detail_poll_times
+        state["active_bayern_fixture_id"] = fixture_id
+        detail = highlightly_get(f"/matches/{fixture_id}", {}, api_key, state)
+        write_state(state)
+
+        if not isinstance(detail, dict):
+            log.warning("Highlightly не вернул подробности Bayern матча %s.", fixture_id)
+            continue
+
+        detail_state = plain_text((detail.get("state") or {}).get("description", status))
+        summary_for_detail = dict(summary)
+        if detail_state:
+            summary_for_detail["state"] = {"description": detail_state}
+        normalized_detail = normalize_highlightly_match(summary_for_detail, detail)
+        if not normalized_detail:
+            continue
+
+        if detail_state in {
+            "Finished", "Finished after penalties", "Finished after extra time",
+        } and fixture_id not in seen_results:
             lineup_payload = cached_lineups.get(fixture_id)
             if not lineup_payload:
-                lineup_payload = highlightly_get(
-                    f"/lineups/{fixture_id}", {}, api_key, state
-                )
+                lineup_payload = highlightly_get(f"/lineups/{fixture_id}", {}, api_key, state)
+                if isinstance(lineup_payload, dict):
+                    cached_lineups[fixture_id] = lineup_payload
+                    state["cached_lineups"] = cached_lineups
 
-            normalized = normalize_highlightly_match(summary, detail, lineup_payload)
-            if not normalized:
+            normalized_final = normalize_highlightly_match(
+                summary_for_detail,
+                detail,
+                lineup_payload if isinstance(lineup_payload, dict) else None,
+            )
+            if not normalized_final:
                 continue
-            post = render_match_post(normalized, {})
+            post = render_match_post(normalized_final, {})
             if not post:
                 log.warning(
                     "Финальный отчёт Bayern %s пропущен: события голов не совпали со счётом.",
@@ -2376,40 +2457,50 @@ def publish_bayern_matches_highlightly(
                 break
             continue
 
-        if not not_started or not kickoff:
+        if detail_state in live_states:
+            state["active_bayern_fixture_id"] = fixture_id
             continue
 
-        # The provider exposes confirmed lineups from 40 minutes before kickoff
-        # until 120 minutes after the match starts.
-        if -2.0 <= hours_until <= 0.75 and fixture_id not in seen_lineups:
-            lineup_payload = highlightly_get(
-                f"/lineups/{fixture_id}", {}, api_key, state
-            )
-            if isinstance(lineup_payload, dict):
-                normalized = normalize_highlightly_match(summary, None, lineup_payload)
-                if normalized:
+        if near_kickoff and fixture_id not in seen_lineups:
+            previous_lineup_poll = lineup_poll_times.get(fixture_id, "")
+            lineup_due = True
+            if previous_lineup_poll:
+                try:
+                    previous_lineup_dt = datetime.fromisoformat(str(previous_lineup_poll))
+                    if previous_lineup_dt.tzinfo is None:
+                        previous_lineup_dt = previous_lineup_dt.replace(tzinfo=timezone.utc)
+                    lineup_due = now_utc - previous_lineup_dt >= timedelta(minutes=detail_interval)
+                except ValueError:
+                    lineup_due = True
+
+            if lineup_due:
+                lineup_poll_times[fixture_id] = now_utc.isoformat()
+                state["lineup_poll_at_by_fixture"] = lineup_poll_times
+                lineup_payload = highlightly_get(
+                    f"/lineups/{fixture_id}", {}, api_key, state
+                )
+                if isinstance(lineup_payload, dict):
                     cached_lineups[fixture_id] = lineup_payload
                     state["cached_lineups"] = cached_lineups
-                    lineup_post = render_bayern_lineup_update(normalized)
-                    if lineup_post:
-                        if not publish(lineup_post, fixture_id, "состав"):
-                            break
-                        write_state(state)
-                        continue
+                    normalized_lineup = normalize_highlightly_match(
+                        summary_for_detail,
+                        detail,
+                        lineup_payload,
+                    )
+                    if normalized_lineup:
+                        lineup_post = render_bayern_lineup_update(normalized_lineup)
+                        if lineup_post:
+                            if not publish(lineup_post, fixture_id, "состав"):
+                                break
 
-        if 0 <= hours_until <= 36 and fixture_id not in seen_previews:
-            normalized = normalize_highlightly_match(summary)
-            if normalized:
-                preview = render_match_preview(normalized, {})
-                if preview:
-                    if not publish(preview, fixture_id, "превью"):
-                        break
+        write_state(state)
 
     log.info(
-        "Highlightly Bayern: опубликовано %d обновлений; запросов сегодня %d/%d.",
+        "Highlightly Bayern: опубликовано %d обновлений; запросов сегодня %d/%d; расписание обновлялось каждые %d ч.",
         sent,
         int(state.get("highlightly_requests", 0)),
         HIGHLIGHTLY_MAX_REQUESTS_PER_DAY,
+        list_interval,
     )
     write_state(state)
     return sent
