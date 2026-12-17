@@ -17,8 +17,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: dunen-football-publisher
-  cancel-in-progress: false
+  group: bayern-mia-san-mia-publisher
+  cancel-in-progress: true
 
 jobs:
   publish:
