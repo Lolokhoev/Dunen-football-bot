@@ -891,6 +891,20 @@ class PhotoPublishingTests(unittest.TestCase):
         )
         self.assertEqual(image, "https://img.fcbayern.com/news/photo.jpg")
 
+    def test_extracts_image_from_rss_content_html_and_lazy_attributes(self):
+        entry = {
+            "content": [
+                {
+                    "type": "text/html",
+                    "value": '<div><img data-lazy-src="https://fcbayern.com/assets/gallery-photo.jpg" /></div>',
+                }
+            ]
+        }
+        self.assertEqual(
+            extract_feed_image(entry, "https://fcbayern.com/news", ["fcbayern.com"]),
+            "https://fcbayern.com/assets/gallery-photo.jpg",
+        )
+
     def test_extracts_image_from_rss_html_summary(self):
         entry = {
             "summary": '<p>Story</p><img src="https://img.fcbayern.com/news/cover.webp">'
