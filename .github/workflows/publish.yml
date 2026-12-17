@@ -1,6 +1,14 @@
 name: DUNEN FOOTBALL — публикация новостей и результатов
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "bot.py"
+      - "config/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/publish.yml"
   workflow_dispatch:
   schedule:
     - cron: "17 * * * *"
