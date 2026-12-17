@@ -643,15 +643,18 @@ def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[st
                 continue
 
             domain = source_domain_from_entry(entry, link)
-            if normal_host(link) == "news.google.com":
-                link = canonical_url(resolve_google_news_url(link, title))
-                if not link:
-                    continue
-                domain = normal_host(link)
+            google_news_link = normal_host(link) == "news.google.com"
 
-            if allowed_domains and not host_allowed(domain, allowed_domains):
+            # Google News links are decoded only for a selected post during article extraction.
+            # At feed-ingest time, use the RSS publisher metadata when it exists; otherwise
+            # defer the strict allowed-domain validation until the original URL is decoded.
+            if allowed_domains and not google_news_link and not host_allowed(domain, allowed_domains):
                 rejected_domain += 1
                 continue
+            if google_news_link and host_allowed(domain, allowed_domains):
+                pass
+            elif google_news_link:
+                domain = "news.google.com"
 
             summary_raw = entry.get("summary", "") or entry.get("description", "")
             if not summary_raw and entry.get("content"):
@@ -809,6 +812,9 @@ def extract_article_text(item: dict[str, Any]) -> str:
         if normal_host(article_url) == "news.google.com":
             article_url = resolve_google_news_url(article_url, str(item.get("title", "")))
         if not article_url:
+            return ""
+        if allowed and not host_allowed(normal_host(article_url), allowed):
+            log.info("Декодированная статья вне разрешённого домена для «%s».", item.get("title"))
             return ""
 
         response = HTTP.get(
