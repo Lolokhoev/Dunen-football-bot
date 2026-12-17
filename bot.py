@@ -913,10 +913,13 @@ def telegram_api(token: str, method: str, payload: dict[str, Any]) -> dict[str, 
         json=payload,
         timeout=(8, 25),
     )
-    response.raise_for_status()
-    data = response.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Telegram {method}: {data.get('description', 'неизвестная ошибка')}")
+    try:
+        data = response.json()
+    except ValueError:
+        data = {}
+    if not response.ok or not data.get("ok"):
+        description = str(data.get("description", response.text or "неизвестная ошибка"))
+        raise RuntimeError(f"Telegram {method} ({response.status_code}): {description}")
     return data
 
 
@@ -932,11 +935,22 @@ def configure_channel(token: str, chat_id: str, state: dict[str, Any]) -> None:
         "Факты отделены от слухов. Без посторонних клубов."
     )
     try:
-        telegram_api(token, "setChatTitle", {"chat_id": chat_id, "title": title})
-        telegram_api(token, "setChatDescription", {"chat_id": chat_id, "description": description})
+        for method, payload in (
+            ("setChatTitle", {"chat_id": chat_id, "title": title}),
+            ("setChatDescription", {"chat_id": chat_id, "description": description}),
+        ):
+            try:
+                telegram_api(token, method, payload)
+            except RuntimeError as exc:
+                # Telegram returns 400 when the requested title/description is already set.
+                if "not modified" in str(exc).lower():
+                    log.info("Telegram: %s уже установлено.", method)
+                    continue
+                raise
+
         state["channel_branding_applied"] = True
         write_state(state)
-        log.info("Название и описание Telegram-канала обновлены.")
+        log.info("Название и описание Telegram-канала установлены.")
     except (requests.RequestException, RuntimeError, ValueError) as exc:
         log.warning("Не удалось автоматически обновить название/описание канала: %s", exc)
 
