@@ -402,6 +402,8 @@ class SourceConfigurationTests(unittest.TestCase):
         self.assertIn("Фабрицио Романо — Telegram", names)
         self.assertTrue(any("BILD" in name for name in names))
         self.assertTrue(any("Sky Sports" in name for name in names))
+        self.assertTrue(any("Plettenberg" in name for name in names))
+        self.assertTrue(any("Christian Falk" in name for name in names))
 
     def test_team_profile_contains_bayern_identity_and_team_id(self):
         root = Path(__file__).resolve().parents[1]
@@ -836,6 +838,7 @@ class PhotoPublishingTests(unittest.TestCase):
         self.assertIn("Клуб подтвердил", caption)
         self.assertIn("Официальный источник", caption)
         self.assertIn("Фото: <b>FC Bayern</b>", caption)
+        self.assertEqual(caption.count("Бавария продлила контракт"), 1)
         self.assertLessEqual(len(caption), 1024)
 
     def test_photo_sender_calls_telegram_send_photo(self):
