@@ -25,6 +25,8 @@ from bot import (
     is_highlightly_bayern_match,
     normalize_highlightly_match,
     normalize_highlightly_lineups,
+    get_highlightly_bayern_team_id,
+    highlightly_matches_for_date,
     lineup_lines,
     make_source_line,
     parse_telegram_channel_html,
@@ -479,6 +481,32 @@ class HighlightlyAdapterTests(unittest.TestCase):
     def test_finished_match_without_score_is_rejected(self):
         match = self.sample_highlightly_match("Finished", "")
         self.assertIsNone(normalize_highlightly_match(match))
+
+    def test_resolves_and_caches_highlightly_provider_team_id(self):
+        state = {}
+        with patch("bot.highlightly_get", return_value=[
+            {"id": 8888, "name": "Bayern München", "type": "club"}
+        ]) as request:
+            team_id = get_highlightly_bayern_team_id("test-key", state)
+        self.assertEqual(team_id, 8888)
+        self.assertEqual(state["highlightly_team_id"], 8888)
+        request.assert_called_once()
+
+    def test_cached_highlightly_team_id_avoids_an_extra_request(self):
+        state = {"highlightly_team_id": 8888}
+        with patch("bot.highlightly_get") as request:
+            self.assertEqual(get_highlightly_bayern_team_id("test-key", state), 8888)
+        request.assert_not_called()
+
+    def test_match_lookup_uses_home_and_away_team_id_filters(self):
+        with patch("bot.highlightly_get", return_value=[]) as request:
+            result = highlightly_matches_for_date("2026-12-17", 8888, "test-key", {})
+        self.assertEqual(result, [])
+        self.assertEqual(request.call_count, 2)
+        params = [call.args[1] for call in request.call_args_list]
+        self.assertEqual({key for item in params for key in item if key.endswith("TeamId")}, {"homeTeamId", "awayTeamId"})
+        self.assertTrue(all(item.get("date") == "2026-12-17" for item in params))
+
 
     def test_normalizes_highlightly_lineup_grid_and_bench(self):
         payload = {
