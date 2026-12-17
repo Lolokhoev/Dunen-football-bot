@@ -115,6 +115,15 @@ class BayernScopeTests(unittest.TestCase):
         }
         self.assertFalse(is_bayern_item(item, self.people))
 
+    def test_rejects_police_and_crime_incident_even_when_bayern_players_are_named(self):
+        item = {
+            "title": "Police rush to Säbener Strasse after masked man demands to speak with Joshua Kimmich",
+            "summary": "Emergency services attended a police incident near the club training ground.",
+            "source_type": "club_media",
+            "bayern_dedicated": True,
+        }
+        self.assertFalse(is_bayern_item(item, self.people))
+
     def test_player_aliases_are_detected(self):
         names = extract_known_people("Bayern agree new deal with Kim Min-jae", self.people)
         self.assertTrue(names)
@@ -333,9 +342,10 @@ class SourceConfigurationTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
         official = [source for source in sources if source["source_type"] == "club_official"]
-        self.assertEqual(len(official), 1)
-        self.assertIn("fcbayern.com", official[0]["allowed_domains"])
-        self.assertIn("fcbayern.com", official[0]["url"])
+        self.assertGreaterEqual(len(official), 2)
+        self.assertTrue(all("fcbayern.com" in source["allowed_domains"] for source in official))
+        self.assertTrue(any("fcbayern.com" in source["url"] for source in official))
+        self.assertTrue(any("news.google.com" in source["url"] for source in official))
 
     def test_google_news_decoding_is_deferred_until_article_is_selected(self):
         profile = sample_people()
