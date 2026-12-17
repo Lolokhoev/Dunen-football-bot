@@ -294,7 +294,84 @@ def source_display_name(source: dict[str, Any], domain: str) -> str:
     return str(source.get("name", domain))
 
 
+def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[dict[str, Any]]:
+    soup = BeautifulSoup(content, "html.parser")
+    rows: list[dict[str, Any]] = []
+    keywords = [str(x).lower() for x in source.get("include_keywords", [])]
+    for node in soup.select(".tgme_widget_message_wrap"):
+        text_node = node.select_one(".tgme_widget_message_text")
+        date_link = node.select_one("a.tgme_widget_message_date")
+        time_node = date_link.select_one("time") if date_link else None
+        if not text_node or not date_link or not time_node:
+            continue
+
+        published_raw = str(time_node.get("datetime", "")).strip()
+        try:
+            published = datetime.fromisoformat(published_raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+        except (ValueError, TypeError):
+            continue
+
+        message = plain_text(text_node.get_text(" ", strip=True))
+        message = re.sub(r"https?://\S+", "", message).strip()
+        message = re.sub(r"\s+", " ", message)
+        if len(message) < 70:
+            continue
+
+        searchable = message.lower()
+        if keywords and not any(keyword in searchable for keyword in keywords):
+            continue
+
+        link = canonical_url(str(date_link.get("href", "")))
+        if not link:
+            post_id = node.get("data-post") or ""
+            if post_id:
+                link = canonical_url("https://t.me/" + str(post_id))
+        if not link:
+            continue
+
+        title = message
+        if len(title) > 160:
+            sentence = re.split(r"(?<=[.!?])\s+", title, maxsplit=1)
+            title = sentence[0][:160].strip()
+        title = re.sub(r"^[^\wА-Яа-яЁё]+", "", title).strip()
+        rows.append({
+            "title": title,
+            "summary": message,
+            "summary_incomplete": False,
+            "url": link,
+            "published": published,
+            "source": str(source.get("name", "Telegram")),
+            "source_domain": "t.me",
+            "author": "",
+            "language": str(source.get("language", "en")),
+            "source_type": "transfer_insider",
+            "reporter_label": str(source.get("reporter_label", "")),
+            "priority": float(source.get("priority", 1.0)),
+            "allowed_domains": ["t.me"],
+            "telegram_full_post": True,
+        })
+    log.info("%s: получено %d подходящих публикаций Telegram.", source.get("name"), len(rows))
+    return rows
+
+
+def fetch_telegram_channel(source: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        response = HTTP.get(
+            str(source["url"]),
+            headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
+            timeout=(8, 20),
+        )
+        response.raise_for_status()
+        return parse_telegram_channel_html(response.content, source)
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        log.warning("%s: публичный Telegram-канал недоступен: %s", source.get("name"), exc)
+        return []
+
+
 def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
+    if source.get("fetcher") == "telegram_public":
+        return fetch_telegram_channel(source)
+
     name = str(source.get("name", "Неизвестный источник"))
     url = str(source.get("url", "")).strip()
     if not url.startswith(("https://", "http://")):
@@ -524,6 +601,8 @@ def extract_article_text(item: dict[str, Any]) -> str:
 
 
 def article_body_for_post(item: dict[str, Any]) -> str:
+    if item.get("telegram_full_post"):
+        return plain_text(item.get("summary", ""))
     full_text = extract_article_text(item)
     if full_text:
         return full_text
