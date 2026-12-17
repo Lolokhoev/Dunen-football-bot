@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Чемпионат",
+    "url": "https://www.championat.com/rss/news/football/",
+    "language": "ru"
+  },
+  {
+    "name": "Спорт-Экспресс",
+    "url": "https://www.sport-express.ru/services/materials/news/football/se/",
+    "language": "ru"
+  },
+  {
+    "name": "BBC Sport",
+    "url": "https://feeds.bbci.co.uk/sport/football/rss.xml",
+    "language": "en"
+  },
+  {
+    "name": "Sky Sports",
+    "url": "https://www.skysports.com/rss/12040",
+    "language": "en"
+  }
+]
