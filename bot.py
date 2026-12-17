@@ -234,7 +234,7 @@ def is_duplicate_item(item: dict[str, Any], state: dict[str, Any]) -> bool:
     if url and url in state.get("seen_urls", []):
         return True
 
-    is_update = is_material_update(title) or item.get("source_type") == "club_official"
+    is_update = is_material_update(title)
     for old_title in state.get("seen_titles", []):
         if SequenceMatcher(None, normalized_title(title), normalized_title(str(old_title))).ratio() >= 0.94:
             if not is_update:
@@ -248,8 +248,6 @@ def is_duplicate_item(item: dict[str, Any], state: dict[str, Any]) -> bool:
         if is_update:
             continue
         # Official confirmation from a club is a meaningful update over a media report.
-        if item.get("source_type") == "club_official" and record.get("source_type") != "club_official":
-            continue
         return True
     return False
 
@@ -355,6 +353,7 @@ def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
                 "source_type": str(source.get("source_type", "transfer_media")),
                 "reporter_label": str(source.get("reporter_label", "")),
                 "priority": float(source.get("priority", 1.0)),
+                "allowed_domains": allowed_domains,
             })
 
         log.info(
@@ -780,7 +779,11 @@ def minute_label(time_data: dict[str, Any]) -> str:
 
 
 def render_goal_events(events: list[dict[str, Any]], expected_goals: int) -> list[str] | None:
-    goal_events = [event for event in events if str(event.get("type", "")).lower() == "goal"]
+    goal_events = [
+        event for event in events
+        if str(event.get("type", "")).lower() == "goal"
+        and "missed penalty" not in str(event.get("detail", "")).lower()
+    ]
     if len(goal_events) != expected_goals:
         return None
     lines: list[str] = []
@@ -989,10 +992,11 @@ def publish_match_results(
         return 0
 
     competition_names = {str(row["id"]): str(row["name"]) for row in competitions}
-    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date().isoformat()
+    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date()
+    yesterday = today - timedelta(days=1)
     fixtures = api_football_get(
         "/fixtures",
-        {"date": today, "timezone": TIMEZONE_NAME},
+        {"from": yesterday.isoformat(), "to": today.isoformat(), "timezone": TIMEZONE_NAME},
         api_key,
     )
     if fixtures is None:
