@@ -970,6 +970,9 @@ def read_state() -> dict[str, Any]:
         "news_posts_today": 0,
         "last_news_published_at": "",
         "last_injury_check_date": "",
+        "cached_lineups": {},
+        "highlightly_date": "",
+        "highlightly_requests": 0,
         "channel_branding_applied": False,
     }
     try:
@@ -1752,8 +1755,11 @@ def normalize_highlightly_match(
     state = raw.get("state") or summary.get("state") or {}
     scores = state.get("score") or {}
     current_score = parse_highlightly_score(scores.get("current"))
+    status_description = plain_text(state.get("description", "Unknown"))
     if current_score is None:
-        return None
+        if status_description not in {"Not started", "To be announced"}:
+            return None
+        current_score = (0, 0)
 
     home_score, away_score = current_score
     events: list[dict[str, Any]] = []
@@ -1772,7 +1778,7 @@ def normalize_highlightly_match(
         player = plain_text(event.get("player", ""))
         assist = plain_text(event.get("assist", ""))
         if not minute:
-            minute = {"elapsed": 0, "extra": 0}
+            minute = {}
 
         detail_label = ""
         if type_lower == "own goal":
@@ -1822,8 +1828,6 @@ def normalize_highlightly_match(
 
     normalized_lineups = normalize_highlightly_lineups(lineup_payload)
     venue = raw.get("venue") or {}
-    status_description = plain_text(state.get("description", "Unknown"))
-
     return {
         "fixture": {
             "id": raw.get("id", summary.get("id")),
