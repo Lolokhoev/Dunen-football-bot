@@ -11,7 +11,7 @@ on:
       - ".github/workflows/publish.yml"
   workflow_dispatch:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 */2 * * *"
 
 permissions:
   contents: write
@@ -48,22 +48,22 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+          HIGHLIGHTLY_MAX_REQUESTS_PER_DAY: "90"
           MAX_NEWS_POSTS_PER_RUN: "1"
           MAX_MATCH_POSTS_PER_RUN: "1"
           MAX_AGE_HOURS: "72"
           MAX_NEWS_POSTS_PER_DAY: "2"
           MAX_TRANSLATION_CHARS_PER_DAY: "4500"
           MIN_NEWS_INTERVAL_HOURS: "2"
-          API_SEASON: "2026"
           AUTO_REBRAND_CHANNEL: "true"
         run: python bot.py
 
       - name: Сохранить историю публикаций
         if: always()
         run: |
-          if [ ! -d .git ] || [ ! -f data/seen.json ]; then
-            echo "История недоступна, пропускаю сохранение."
+          if [ ! -d .git ] || [ ! -f data/bayern_state.json ]; then
+            echo "История Bayern недоступна, пропускаю сохранение."
             exit 0
           fi
           git config user.name "github-actions[bot]"
