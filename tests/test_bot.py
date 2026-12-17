@@ -10,6 +10,7 @@ from bot import (
     BAYERN_TEAM_ID,
     article_body_for_post,
     classify_category,
+    configure_channel,
     clean_feed_summary,
     extract_known_people,
     fetch_source,
@@ -123,6 +124,12 @@ class BayernScopeTests(unittest.TestCase):
             "bayern_dedicated": True,
         }
         self.assertFalse(is_bayern_item(item, self.people))
+
+
+    def test_rejects_police_incident_terms_from_team_profile(self):
+        profile = sample_people()
+        self.assertIn("police", profile["exclude_terms"])
+        self.assertIn("polizei", profile["exclude_terms"])
 
     def test_player_aliases_are_detected(self):
         names = extract_known_people("Bayern agree new deal with Kim Min-jae", self.people)
@@ -682,6 +689,31 @@ class MatchReportingTests(unittest.TestCase):
         self.assertIn("Состав «Баварии»", post)
         self.assertIn("Мануэль Нойер", post)
         self.assertNotIn("Грегор Кобель", post)
+
+
+
+class ChannelBrandingTests(unittest.TestCase):
+    def test_already_set_title_and_description_are_treated_as_success(self):
+        state = {"channel_branding_applied": False}
+        with patch(
+            "bot.telegram_api",
+            side_effect=[None, RuntimeError("Telegram setChatDescription (400): chat description is not modified")],
+        ):
+            configure_channel("token", "@DUNENFOOTBALL", state)
+        self.assertTrue(state["channel_branding_applied"])
+
+    def test_already_set_title_does_not_prevent_description_update(self):
+        state = {"channel_branding_applied": False}
+        calls = []
+        def fake_api(token, method, payload):
+            calls.append(method)
+            if method == "setChatTitle":
+                raise RuntimeError("Telegram setChatTitle (400): chat title is not modified")
+            return {"ok": True}
+        with patch("bot.telegram_api", side_effect=fake_api):
+            configure_channel("token", "@DUNENFOOTBALL", state)
+        self.assertEqual(calls, ["setChatTitle", "setChatDescription"])
+        self.assertTrue(state["channel_branding_applied"])
 
 
 class RenderingAndFairnessTests(unittest.TestCase):
