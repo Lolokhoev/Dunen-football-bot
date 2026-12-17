@@ -65,7 +65,9 @@
     "bayern_only": true,
     "image_allowed_domains": [
       "t.me",
-      "pbs.twimg.com"
+      "pbs.twimg.com",
+      "telesco.pe",
+      "telegram.org"
     ],
     "image_credit": "Фабрицио Романо"
   },
