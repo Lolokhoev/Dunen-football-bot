@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 import feedparser
 import requests
 from bs4 import BeautifulSoup
+from googlenewsdecoder import gnewsdecoder
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -562,10 +563,38 @@ def allowed_article_candidates(soup: BeautifulSoup, base_url: str, allowed: list
     return list(dict.fromkeys(candidates))
 
 
+def resolve_article_url(item: dict[str, Any]) -> str:
+    original_url = str(item.get("url", "")).strip()
+    allowed = list(item.get("allowed_domains", []))
+    if not original_url:
+        return ""
+
+    host = normal_host(original_url)
+    if host == "news.google.com":
+        try:
+            decoded = gnewsdecoder(original_url, timeout=15.0)
+        except Exception as exc:
+            log.info("Не удалось декодировать ссылку Google News для «%s»: %s", item.get("title"), exc)
+            return ""
+        if not decoded or not decoded.get("success"):
+            log.info("Google News не вернул исходную ссылку для «%s».", item.get("title"))
+            return ""
+        original_url = str(decoded.get("decoded_url", "")).strip()
+        host = normal_host(original_url)
+
+    if allowed and not host_allowed(host, allowed):
+        log.info("Исходная статья вне разрешённого домена для «%s»: %s", item.get("title"), host)
+        return ""
+    return original_url
+
+
 def extract_article_text(item: dict[str, Any]) -> str:
     try:
+        article_url = resolve_article_url(item)
+        if not article_url:
+            return ""
         response = HTTP.get(
-            item["url"],
+            article_url,
             headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
             timeout=(8, 18),
             allow_redirects=True,
@@ -759,6 +788,30 @@ def prepare_item(item: dict[str, Any]) -> dict[str, Any] | None:
     return {**item, "title": title, "summary": summary}
 
 
+def interleave_by_source(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    priorities: dict[str, float] = {}
+    for item in items:
+        source = str(item.get("source", ""))
+        grouped.setdefault(source, []).append(item)
+        priorities[source] = max(priorities.get(source, 0.0), float(item.get("priority", 1.0)))
+
+    for rows in grouped.values():
+        rows.sort(key=lambda row: row["published"], reverse=True)
+
+    source_order = sorted(grouped, key=lambda source: (-priorities[source], source.lower()))
+    result: list[dict[str, Any]] = []
+    while True:
+        added = False
+        for source in source_order:
+            if grouped[source]:
+                result.append(grouped[source].pop(0))
+                added = True
+        if not added:
+            break
+    return result
+
+
 def publish_news(
     sources: list[dict[str, Any]],
     state: dict[str, Any],
@@ -776,14 +829,8 @@ def publish_news(
         item for item in all_items
         if timedelta(0) <= now - item["published"] <= timedelta(hours=max_age)
     ]
-    fresh_items.sort(
-        key=lambda item: (
-            item["published"],
-            float(item.get("priority", 1.0)),
-            len(item.get("summary", "")),
-        ),
-        reverse=True,
-    )
+    fresh_items.sort(key=lambda item: item["published"], reverse=True)
+    fresh_items = interleave_by_source(fresh_items)
 
     max_posts = max(0, int(os.getenv("MAX_NEWS_POSTS_PER_RUN", DEFAULT_MAX_NEWS_POSTS)))
     sent = 0
