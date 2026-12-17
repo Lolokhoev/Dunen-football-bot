@@ -235,17 +235,21 @@ def is_duplicate_item(item: dict[str, Any], state: dict[str, Any]) -> bool:
         return True
 
     is_update = is_material_update(title)
+    category = item.get("category", "Главное")
+    official_transfer_update = item.get("source_type") == "club_official" and category == "Трансферы"
+
     for old_title in state.get("seen_titles", []):
         if SequenceMatcher(None, normalized_title(title), normalized_title(str(old_title))).ratio() >= 0.94:
-            if not is_update:
+            if not is_update and not official_transfer_update:
                 return True
 
-    category = item.get("category", "Главное")
     for record in state.get("seen_events", []):
         old_title = str(record.get("title", ""))
         if not old_title or not same_event(title, old_title, category):
             continue
         if is_update:
+            continue
+        if official_transfer_update and record.get("source_type") != "club_official":
             continue
         return True
     return False
@@ -400,7 +404,7 @@ CATEGORY_RULES: list[tuple[str, str]] = [
     (
         "Трансферы",
         r"\btransfer(?:s| window)?\b|\bsign(?:s|ed|ing)?\b|\bloan\b|\bbid\b|\bmove for\b|\bdeal\b|"
-        r"трансфер|переход|аренд[аыуе]|подписал|переговоры|предложени[ея]|интересуется|покинет клуб",
+        r"трансфер|переход|аренд[аыуе]|подписал|переговоры|предложени[ея]|интересуется|покинет клуб|контракт|соглашение",
     ),
     (
         "Травмы",
