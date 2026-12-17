@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -541,6 +541,25 @@ def extract_jsonld_article_body(soup: BeautifulSoup) -> str:
     return ""
 
 
+def allowed_article_candidates(soup: BeautifulSoup, base_url: str, allowed: list[str]) -> list[str]:
+    candidates: list[str] = []
+
+    for node in soup.select('link[rel="canonical"], meta[property="og:url"], meta[name="twitter:url"]'):
+        raw = node.get("href") or node.get("content") or ""
+        absolute = urljoin(base_url, str(raw).strip())
+        if absolute.startswith(("https://", "http://")) and host_allowed(normal_host(absolute), allowed):
+            candidates.append(absolute)
+
+    for node in soup.select("a[href]"):
+        raw = str(node.get("href", "")).strip()
+        absolute = urljoin(base_url, raw)
+        if absolute.startswith(("https://", "http://")) and host_allowed(normal_host(absolute), allowed):
+            candidates.append(absolute)
+
+    # Keep order and avoid fetching the same candidate twice.
+    return list(dict.fromkeys(candidates))
+
+
 def extract_article_text(item: dict[str, Any]) -> str:
     try:
         response = HTTP.get(
@@ -555,19 +574,36 @@ def extract_article_text(item: dict[str, Any]) -> str:
         final_domain = normal_host(response.url)
 
         if allowed and not host_allowed(final_domain, allowed):
-            canonical = soup.find("link", rel="canonical")
-            canonical_url_value = canonical.get("href", "") if canonical else ""
-            canonical_domain = normal_host(canonical_url_value)
-            if not canonical_url_value or not host_allowed(canonical_domain, allowed):
-                log.info("Статья не прошла проверку домена: %s", item.get("title"))
+            candidates = allowed_article_candidates(soup, response.url, allowed)
+            selected_response = None
+            selected_soup = None
+
+            for candidate_url in candidates[:8]:
+                try:
+                    candidate_response = HTTP.get(
+                        candidate_url,
+                        headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
+                        timeout=(8, 18),
+                        allow_redirects=True,
+                    )
+                    candidate_response.raise_for_status()
+                    if host_allowed(normal_host(candidate_response.url), allowed):
+                        selected_response = candidate_response
+                        selected_soup = BeautifulSoup(candidate_response.content, "html.parser")
+                        break
+                except requests.RequestException:
+                    continue
+
+            if selected_response is None or selected_soup is None:
+                log.info(
+                    "Статья не прошла проверку домена: %s (конечный домен: %s)",
+                    item.get("title"),
+                    final_domain,
+                )
                 return ""
-            canonical_response = HTTP.get(
-                canonical_url_value,
-                headers={"User-Agent": USER_AGENT},
-                timeout=(8, 18),
-            )
-            canonical_response.raise_for_status()
-            soup = BeautifulSoup(canonical_response.content, "html.parser")
+
+            response = selected_response
+            soup = selected_soup
 
         jsonld = extract_jsonld_article_body(soup)
         if jsonld:
@@ -974,6 +1010,44 @@ def render_match_post(match: dict[str, Any], competition_names: dict[str, str], 
         return None
 
     events = match.get("events") or []
+    home_id = (home or {}).get("id")
+    away_id = (away or {}).get("id")
+    home_raw_name = str(home.get("name", ""))
+    away_raw_name = str(away.get("name", ""))
+    goal_events = [
+        event for event in events
+        if str(event.get("type", "")).lower() == "goal"
+        and "missed penalty" not in str(event.get("detail", "")).lower()
+        and "shootout" not in str(event.get("comments", "")).lower()
+        and "shootout" not in str(event.get("detail", "")).lower()
+    ]
+
+    home_event_count = 0
+    away_event_count = 0
+    for event in goal_events:
+        event_team = event.get("team") or {}
+        event_team_id = event_team.get("id")
+        event_team_name = str(event_team.get("name", ""))
+        if home_id is not None and event_team_id is not None:
+            if event_team_id == home_id:
+                home_event_count += 1
+            elif event_team_id == away_id:
+                away_event_count += 1
+            else:
+                return None
+        elif event_team_name:
+            if event_team_name == home_raw_name:
+                home_event_count += 1
+            elif event_team_name == away_raw_name:
+                away_event_count += 1
+            else:
+                return None
+        else:
+            return None
+
+    if home_event_count != int(home_score) or away_event_count != int(away_score):
+        return None
+
     expected_goals = int(home_score) + int(away_score)
     goal_lines = render_goal_events(events, expected_goals)
     if goal_lines is None:
@@ -1090,11 +1164,10 @@ def publish_match_results(
         return 0
 
     competition_names = {str(row["id"]): str(row["name"]) for row in competitions}
-    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date()
-    yesterday = today - timedelta(days=1)
+    today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date().isoformat()
     fixtures = api_football_get(
         "/fixtures",
-        {"from": yesterday.isoformat(), "to": today.isoformat(), "timezone": TIMEZONE_NAME},
+        {"date": today, "timezone": TIMEZONE_NAME},
         api_key,
     )
     if fixtures is None:
