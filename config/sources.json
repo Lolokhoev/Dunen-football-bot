@@ -11,7 +11,11 @@
       "fcbayern.com": "FC Bayern"
     },
     "priority": 1.55,
-    "bayern_only": true
+    "bayern_only": true,
+    "image_allowed_domains": [
+      "fcbayern.com"
+    ],
+    "image_credit": "FC Bayern"
   },
   {
     "name": "FC Bayern — официальный сайт",
@@ -22,7 +26,11 @@
       "fcbayern.com"
     ],
     "priority": 1.5,
-    "bayern_only": true
+    "bayern_only": true,
+    "image_allowed_domains": [
+      "fcbayern.com"
+    ],
+    "image_credit": "FC Bayern"
   },
   {
     "name": "Фабрицио Романо — Telegram",
@@ -54,7 +62,12 @@
       "release clause"
     ],
     "priority": 1.4,
-    "bayern_only": true
+    "bayern_only": true,
+    "image_allowed_domains": [
+      "t.me",
+      "pbs.twimg.com"
+    ],
+    "image_credit": "Фабрицио Романо"
   },
   {
     "name": "BILD — новости и трансферы «Баварии»",
@@ -70,16 +83,66 @@
       "sportbild.bild.de": "SPORT BILD"
     },
     "priority": 1.25,
-    "bayern_only": true
+    "bayern_only": true,
+    "image_allowed_domains": [
+      "bild.de",
+      "sportbild.bild.de",
+      "bildstatic.de"
+    ],
+    "image_credit": "BILD"
   },
   {
     "name": "Sky Sports — трансферные новости",
-    "url": "https://www.skysports.com/rss/11095",
+    "url": "https://news.google.com/rss/search?q=site%3Askysports.com+%28Bayern+Munich+OR+FC+Bayern%29&hl=en-GB&gl=GB&ceid=GB%3Aen",
     "language": "en",
     "source_type": "transfer_media",
     "allowed_domains": [
       "skysports.com"
     ],
+    "priority": 1.15,
+    "bayern_only": true,
+    "domain_labels": {
+      "skysports.com": "Sky Sports"
+    },
+    "image_allowed_domains": [
+      "skysports.com",
+      "365dm.com"
+    ],
+    "image_credit": "Sky Sports"
+  },
+  {
+    "name": "kicker — новости первой команды «Баварии»",
+    "url": "https://newsfeed.kicker.de/team/fc-bayern-muenchen",
+    "language": "de",
+    "source_type": "transfer_media",
+    "allowed_domains": [
+      "kicker.de"
+    ],
+    "image_allowed_domains": [
+      "kicker.de"
+    ],
+    "domain_labels": {
+      "kicker.de": "kicker"
+    },
+    "image_credit": "kicker",
+    "priority": 1.3,
+    "bayern_only": true
+  },
+  {
+    "name": "SPORT1 — новости «Баварии»",
+    "url": "https://news.google.com/rss/search?q=site%3Asport1.de+%28FC+Bayern+OR+Bayern+M%C3%BCnchen%29&hl=de&gl=DE&ceid=DE%3Ade",
+    "language": "de",
+    "source_type": "transfer_media",
+    "allowed_domains": [
+      "sport1.de"
+    ],
+    "image_allowed_domains": [
+      "sport1.de"
+    ],
+    "domain_labels": {
+      "sport1.de": "SPORT1"
+    },
+    "image_credit": "SPORT1",
     "priority": 1.1,
     "bayern_only": true
   }
