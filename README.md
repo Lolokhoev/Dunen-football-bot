@@ -35,6 +35,8 @@ Telegram: [@DUNENFOOTBALL](https://t.me/DUNENFOOTBALL)
 - Sky Sports — трансферные материалы, только если они связаны с «Баварией».
 - kicker — отдельная лента команды Bayern.
 - SPORT1 — профильные сообщения, отфильтрованные по домену и составу.
+- Florian Plettenberg (`@Plettigoal`) — сообщения Sky о Bayern и трансферах.
+- Christian Falk (`@cfbayern`) — сообщения журналиста BILD о Bayern и трансферах.
 
 Официальные социальные аккаунты X, Instagram, Facebook, YouTube, TikTok, WhatsApp и Threads сохранены в `config/official_accounts.json`. Это справочник подтверждённых каналов клуба, а не утверждение, что бот автоматически читает все соцсети. Сейчас автоматический официальный поток идёт через RSS и резервный поиск официального домена. X/Instagram/TikTok не скрейпятся: у них нет бесплатного поддерживаемого способа читать все публикации без ограничений.
 
@@ -112,7 +114,7 @@ Highlightly — сторонний поставщик статистики, а �
 Уже используются:
 - `TELEGRAM_BOT_TOKEN` — Telegram Bot API token.
 - `TELEGRAM_CHAT_ID` — `@DUNENFOOTBALL`.
-- `HIGHLIGHTLY_API_KEY` — ключ Highlightly (нужно добавить вручную).
+- `HIGHLIGHTLY_API_KEY` — ключ Highlightly; Actions проверяет, доступен ли секрет, не раскрывая его значение.
 
 Ключи находятся только в **Settings → Secrets and variables → Actions**. `HIGHLIGHTLY_API_KEY` должен быть создан именно в репозитории `Lolokhoev/Dunen-football-bot`; GitHub Actions проверяет наличие секрета, не выводя его значение. Не добавляй ключи в код или README и не отправляй их в переписку.
 
