@@ -17,21 +17,39 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import feedparser
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 ROOT = Path(__file__).resolve().parent
 SOURCES_FILE = ROOT / "config" / "sources.json"
 STATE_FILE = ROOT / "data" / "seen.json"
-USER_AGENT = "DUNEN-FOOTBALL-Bot/1.0 (+https://github.com/Lolokhoev/Dunen-football-bot)"
+USER_AGENT = "DUNEN-FOOTBALL-Bot/2.0 (+https://github.com/Lolokhoev/Dunen-football-bot)"
 TRANSLATE_URL = "https://api.mymemory.translated.net/get"
 TELEGRAM_URL = "https://api.telegram.org/bot{token}/sendMessage"
-DEFAULT_MAX_AGE_HOURS = 36
-DEFAULT_MAX_POSTS = 3
+
+DEFAULT_MAX_AGE_HOURS = 24
+DEFAULT_MAX_POSTS = 4
+MAX_ITEMS_PER_FEED = 40
+MAX_STATE_ITEMS = 2000
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 log = logging.getLogger("dunen-football")
+
+HTTP = requests.Session()
+RETRY = Retry(
+    total=2,
+    connect=2,
+    read=2,
+    status=2,
+    backoff_factor=0.6,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET"}),
+)
+HTTP.mount("https://", HTTPAdapter(max_retries=RETRY))
+HTTP.mount("http://", HTTPAdapter(max_retries=RETRY))
 
 
 class TextExtractor(HTMLParser):
@@ -56,15 +74,13 @@ def plain_text(value: Any) -> str:
     except Exception:
         text = str(value)
     text = html.unescape(text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def clip_summary(value: str, limit: int = 320) -> str:
     text = plain_text(value)
     if not text:
         return ""
-    # RSS-анонс, а не полный текст статьи: оставляем максимум две фразы.
     parts = re.split(r"(?<=[.!?…])\s+", text)
     text = " ".join(parts[:2]).strip()
     if len(text) > limit:
@@ -74,30 +90,32 @@ def clip_summary(value: str, limit: int = 320) -> str:
 
 
 def looks_russian(text: str) -> bool:
-    letters = [c for c in text if c.isalpha()]
+    letters = [char for char in text if char.isalpha()]
     if not letters:
         return False
-    cyrillic = sum("\u0400" <= c <= "\u04ff" for c in letters)
+    cyrillic = sum("\u0400" <= char <= "\u04ff" for char in letters)
     return cyrillic / len(letters) >= 0.22
 
 
 def translate_to_russian(title: str, summary: str) -> tuple[str, str] | None:
     original = title + ("\n" + summary if summary else "")
     try:
-        response = requests.get(
+        response = HTTP.get(
             TRANSLATE_URL,
             params={"q": original[:900], "langpair": "en|ru"},
             headers={"User-Agent": USER_AGENT},
-            timeout=18,
+            timeout=(8, 18),
         )
         response.raise_for_status()
         payload = response.json()
         if int(payload.get("responseStatus", 0)) != 200:
             log.warning("Сервис перевода вернул ошибку: %s", payload.get("responseDetails"))
             return None
-        translated = html.unescape(str(payload.get("responseData", {}).get("translatedText", ""))).strip()
+        translated = html.unescape(
+            str(payload.get("responseData", {}).get("translatedText", ""))
+        ).strip()
         if not translated or not looks_russian(translated):
-            log.warning("Перевод не распознан как русский; новость пропущена.")
+            log.warning("Перевод не распознан как русский; запись пропущена.")
             return None
         chunks = translated.split("\n", 1)
         translated_title = plain_text(chunks[0]).strip()
@@ -114,8 +132,12 @@ def canonical_url(value: str) -> str:
     if not value:
         return ""
     parts = urlsplit(value.strip())
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
-             if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid", "ocid"}]
+    query = [
+        (key, val)
+        for key, val in parse_qsl(parts.query, keep_blank_values=True)
+        if not key.lower().startswith("utm_")
+        and key.lower() not in {"fbclid", "gclid", "ocid"}
+    ]
     host = parts.netloc.lower().removeprefix("www.")
     path = parts.path.rstrip("/")
     return urlunsplit((parts.scheme.lower() or "https", host, path, urlencode(query), ""))
@@ -163,107 +185,192 @@ def read_state() -> dict[str, Any]:
 
 def write_state(state: dict[str, Any]) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    state["seen_urls"] = state.get("seen_urls", [])[-1500:]
-    state["seen_titles"] = state.get("seen_titles", [])[-1500:]
+    state["seen_urls"] = state.get("seen_urls", [])[-MAX_STATE_ITEMS:]
+    state["seen_titles"] = state.get("seen_titles", [])[-MAX_STATE_ITEMS:]
     STATE_FILE.write_text(
         json.dumps(state, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
 
-def fetch_source(source: dict[str, str]) -> list[dict[str, Any]]:
-    name = source["name"]
-    url = source["url"]
+def fetch_source(source: dict[str, Any]) -> list[dict[str, Any]]:
+    name = str(source.get("name", "Неизвестный источник"))
+    url = str(source.get("url", "")).strip()
+    if not url.startswith(("https://", "http://")):
+        log.warning("%s: пропуск — некорректный URL ленты.", name)
+        return []
+
     try:
-        response = requests.get(
+        response = HTTP.get(
             url,
-            headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml, text/xml, */*"},
-            timeout=22,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+            },
+            timeout=(8, 20),
         )
         response.raise_for_status()
         parsed = feedparser.parse(response.content)
         if parsed.bozo and not parsed.entries:
             log.warning("%s: RSS не удалось разобрать: %s", name, parsed.bozo_exception)
             return []
+
         rows: list[dict[str, Any]] = []
-        for entry in parsed.entries[:30]:
+        for entry in parsed.entries[:MAX_ITEMS_PER_FEED]:
             title = plain_text(entry.get("title", ""))
             link = canonical_url(str(entry.get("link", "")))
             published = entry_datetime(entry)
-            summary = clip_summary(entry.get("summary", "") or entry.get("description", ""))
+            summary_raw = entry.get("summary", "") or entry.get("description", "")
+            if not summary_raw and entry.get("content"):
+                content_rows = entry.get("content", [])
+                if content_rows:
+                    summary_raw = content_rows[0].get("value", "")
+            summary = clip_summary(summary_raw)
             if not title or not link or not published:
                 continue
+
+            author = plain_text(entry.get("author", ""))
             rows.append({
                 "title": title,
                 "summary": summary,
                 "url": link,
                 "published": published,
                 "source": name,
-                "language": source.get("language", "ru"),
+                "author": author,
+                "language": str(source.get("language", "ru")),
+                "source_type": str(source.get("source_type", "media")),
+                "region": str(source.get("region", "Мировой футбол")),
+                "priority": float(source.get("priority", 1.0)),
             })
+
         log.info("%s: получено %d записей", name, len(rows))
+        if parsed.bozo:
+            log.warning("%s: RSS содержит предупреждение формата: %s", name, parsed.bozo_exception)
         return rows
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError, TypeError) as exc:
         log.warning("%s: RSS временно недоступен: %s", name, exc)
         return []
 
 
-def news_label(title: str, summary: str) -> str:
-    text = (title + " " + summary).lower()
-    if re.search(r"\b(rumou?r|rumoured|слух|слухи)\b", text):
-        return "⚠️ СЛУХ"
-    if re.search(r"\b(reportedly|according to|sources say|reports that)\b", text) or \
-       any(marker in text for marker in ("по данным", "как сообщает", "сообщает издание")):
-        return "📰 ПО ДАННЫМ СМИ"
-    return ""
-
-
 LOW_QUALITY_PATTERNS = [
-    r"\blive(?: stream| coverage| updates?)?\b",
-    r"\bwatch (?:live|now|the )",
+    r"\blive(?: blog| coverage| updates?)?\b",
+    r"\bwatch (?:live|now|the match)\b",
     r"\bmatch (?:centre|center|tracker)\b",
-    r"\bteam news\b",
     r"\bconfirmed line[- ]?ups?\b",
     r"\bline[- ]?ups?\b",
-    r"\bfixtures?\b",
-    r"\bhighlights?\b",
+    r"\bfull fixture list\b",
+    r"\bmatch schedule\b",
+    r"\bhighlights?:?\s",
+    r"\bhow to watch\b",
+    r"\bticket information\b",
     r"\bpress conference live\b",
-    r"в прямом эфире|прямая трансляция|смотреть онлайн|текстовая трансляция",
-    r"составы команд|стартовые составы|предматчевый расклад|расписание матчей",
-    r"календарь матчей|результаты матчей за день|обзор тура",
+    r"прямая трансляция|текстовая трансляция|смотреть онлайн",
+    r"^составы команд|^стартовые составы|^расписание матчей",
+    r"^календарь матчей|^результаты матчей за день|^обзор тура",
+    r"^где смотреть матч|^как смотреть матч|^билеты на матч",
 ]
 
 
 def is_low_quality(item: dict[str, Any]) -> bool:
+    # Фильтруем по заголовку: слова в аннотации могут описывать контекст
+    # полноценной новости и не должны сами по себе удалять материал.
     title = plain_text(item.get("title", ""))
-    summary = plain_text(item.get("summary", ""))
-    combined = (title + " " + summary).lower()
-    if len(title) < 18 or len(title.split()) < 4:
+    if len(title) < 14 or len(title.split()) < 3:
         return True
     if re.search(r"[📺▶️🔴]", title):
         return True
-    if any(re.search(pattern, combined, flags=re.IGNORECASE) for pattern in LOW_QUALITY_PATTERNS):
+    if any(re.search(pattern, title, flags=re.IGNORECASE) for pattern in LOW_QUALITY_PATTERNS):
         return True
-    if re.match(r"^(?:новости команд|team news|live blog|live updates)\b", title, flags=re.IGNORECASE):
+    if re.match(
+        r"^(?:новости команд|team news|live blog|live updates|match centre)\b",
+        title,
+        flags=re.IGNORECASE,
+    ):
         return True
     return False
 
 
+CATEGORY_RULES: list[tuple[str, str]] = [
+    (
+        "Трансферы",
+        r"\btransfer(?:s| window)?\b|\bsign(?:s|ed|ing)?\b|\bloan\b|\bbid\b|\bmove for\b|\bdeal\b|"
+        r"трансфер|переход|аренд[аыуе]|подписал|переговоры|предложени[ея]|интересуется|покинет клуб",
+    ),
+    (
+        "Травмы",
+        r"\binjur(?:y|ed|ies)\b|\bruled out\b|\bfitness\b|\breturn from injury\b|"
+        r"травм[ауы]|повреждени[ея]|восстановлени[ея]|выбыл из строя|пропустит матч",
+    ),
+    (
+        "Тренеры",
+        r"\bmanager\b|\bhead coach\b|\bcoach\b|\bsacked\b|\bappointed\b|\bresigns?\b|"
+        r"тренер|главный тренер|уволен|назначен на пост|отставк[аеи]",
+    ),
+    (
+        "Сборные",
+        r"\binternational duty\b|\bnational team\b|\bworld cup\b|\beuro 20\d\d\b|"
+        r"сборн[аяыу]|национальн[аяыу] команд|чемпионат мира|евро-?20\d\d",
+    ),
+    (
+        "Матчи",
+        r"\b(defeats?|beat|beats|wins?|draws?|scored|goal|hat-trick|final score)\b|"
+        r"победил|обыграл|разгромил|проиграл|ничья|забил|гол[ауы]?|сч[её]т матча|матч завершился",
+    ),
+]
+
+
+def classify_category(title: str, summary: str = "") -> str:
+    text = (plain_text(title) + " " + plain_text(summary)).lower()
+    for category, pattern in CATEGORY_RULES:
+        if re.search(pattern, text, flags=re.IGNORECASE):
+            return category
+    return "Главное"
+
+
+def news_label(item: dict[str, Any]) -> str:
+    if item.get("source_type") == "club":
+        return "🏟 ОФИЦИАЛЬНЫЙ САЙТ КЛУБА"
+
+    text = (plain_text(item.get("title", "")) + " " + plain_text(item.get("summary", ""))).lower()
+    if re.search(r"\b(rumou?r|rumoured|speculation|speculative)\b|слухи?|неподтвержд[её]н", text):
+        return "⚠️ СЛУХ — НЕ ПОДТВЕРЖДЕНО"
+    if re.search(
+        r"\b(reportedly|according to|sources say|reports? that|report:)\b|"
+        r"по данным|как сообщает|сообщает издание|источники сообщают",
+        text,
+    ):
+        return "📰 ПО ДАННЫМ СМИ"
+    return ""
+
+
 def render_post(item: dict[str, Any]) -> str:
-    label = news_label(item["title"], item["summary"])
+    label = news_label(item)
+    category = classify_category(item["title"], item.get("summary", ""))
     lines: list[str] = []
     if label:
-        lines.append(f"<b>{label}</b>")
+        lines.append("<b>" + html.escape(label) + "</b>")
     lines.append("⚽ <b>" + html.escape(item["title"]) + "</b>")
-    if item["summary"]:
+    if item.get("summary"):
         lines.append(html.escape(item["summary"]))
     lines.append("")
-    lines.append("Источник: <b>" + html.escape(item["source"]) + "</b>")
-    lines.append("#DUNENFOOTBALL #Футбол")
+    source_label = "Официальный сайт" if item.get("source_type") == "club" else "Источник"
+    lines.append(source_label + ": <b>" + html.escape(item["source"]) + "</b>")
+    if item.get("author"):
+        lines.append("Автор: <b>" + html.escape(item["author"]) + "</b>")
+    category_tag = {
+        "Трансферы": "#Трансферы",
+        "Травмы": "#Травмы",
+        "Тренеры": "#Тренеры",
+        "Сборные": "#Сборные",
+        "Матчи": "#Матчи",
+        "Главное": "#Новости",
+    }.get(category, "#Новости")
+    lines.append("#DUNENFOOTBALL #Футбол " + category_tag)
     return "\n".join(lines)
 
 
 def send_telegram(token: str, chat_id: str, text: str) -> None:
+    # POST намеренно не повторяется автоматически: это защищает от двойной публикации.
     response = requests.post(
         TELEGRAM_URL.format(token=token),
         json={
@@ -272,7 +379,7 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         },
-        timeout=25,
+        timeout=(8, 25),
     )
     response.raise_for_status()
     payload = response.json()
@@ -294,21 +401,36 @@ def prepare_item(item: dict[str, Any]) -> dict[str, Any] | None:
 def run(dry_run: bool = False) -> int:
     with SOURCES_FILE.open("r", encoding="utf-8") as file:
         sources = json.load(file)
+    if not isinstance(sources, list) or not sources:
+        raise RuntimeError("config/sources.json должен содержать непустой список RSS-источников.")
 
     all_items: list[dict[str, Any]] = []
+    feeds_with_items = 0
     for source in sources:
-        all_items.extend(fetch_source(source))
+        rows = fetch_source(source)
+        if rows:
+            feeds_with_items += 1
+            all_items.extend(rows)
 
+    log.info("Источники с материалами: %d из %d.", feeds_with_items, len(sources))
     if not all_items:
-        raise RuntimeError("Не удалось получить новости ни из одной RSS-ленты.")
+        log.warning("В этот запуск RSS-ленты не вернули материалов. Публикаций нет.")
+        return 0
 
     now = datetime.now(timezone.utc)
-    max_age = int(os.getenv("MAX_AGE_HOURS", DEFAULT_MAX_AGE_HOURS))
-    all_items = [
+    max_age = max(1, int(os.getenv("MAX_AGE_HOURS", DEFAULT_MAX_AGE_HOURS)))
+    fresh_items = [
         item for item in all_items
         if timedelta(0) <= now - item["published"] <= timedelta(hours=max_age)
     ]
-    all_items.sort(key=lambda item: item["published"], reverse=True)
+    fresh_items.sort(
+        key=lambda item: (
+            item["published"],
+            float(item.get("priority", 1.0)),
+            len(item.get("summary", "")),
+        ),
+        reverse=True,
+    )
 
     state = read_state()
     max_posts = max(1, int(os.getenv("MAX_POSTS_PER_RUN", DEFAULT_MAX_POSTS)))
@@ -319,17 +441,23 @@ def run(dry_run: bool = False) -> int:
 
     sent = 0
     filtered_count = 0
-    for raw_item in all_items:
+    duplicate_count = 0
+    translation_count = 0
+
+    for raw_item in fresh_items:
         if sent >= max_posts:
             break
         if is_low_quality(raw_item):
             filtered_count += 1
-            log.info("Пропущен неинформативный материал: %s (%s)", raw_item["title"], raw_item["source"])
+            log.info("Пропущен служебный материал: %s (%s)", raw_item["title"], raw_item["source"])
             continue
+
         item = prepare_item(raw_item)
         if not item:
+            translation_count += 1
             continue
         if is_duplicate(item["url"], item["title"], state):
+            duplicate_count += 1
             continue
 
         post = render_post(item)
@@ -338,15 +466,19 @@ def run(dry_run: bool = False) -> int:
         else:
             send_telegram(token, chat_id, post)
             log.info("Опубликовано: %s (%s)", item["title"], item["source"])
-            # Сохраняем после каждой успешной отправки, чтобы не повторить её при сбое.
             state.setdefault("seen_urls", []).append(item["url"])
             state.setdefault("seen_titles", []).append(item["title"])
             write_state(state)
             time.sleep(1)
         sent += 1
 
-    log.info("Фильтр качества: пропущено %d материалов.", filtered_count)
-    log.info("%s: %d новостей.", "Тестовый просмотр" if dry_run else "Готово", sent)
+    log.info(
+        "Итог: опубликовано %d; фильтр качества %d; дубликаты %d; ошибки перевода %d.",
+        sent,
+        filtered_count,
+        duplicate_count,
+        translation_count,
+    )
     if not dry_run and sent == 0:
         log.info("Новых публикаций нет.")
     return sent
