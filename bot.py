@@ -359,14 +359,36 @@ def extract_feed_image(
         if rel == "enclosure" and media_type.startswith("image/") and link.get("href"):
             candidates.append(str(link["href"]))
 
-    for content_key in ("summary", "description"):
-        raw = entry.get(content_key, "")
-        if raw:
-            soup = BeautifulSoup(str(raw), "html.parser")
+    for content_key in ("summary", "description", "content"):
+        raw_values = entry.get(content_key, "") or ""
+        if isinstance(raw_values, dict):
+            raw_values = [raw_values]
+        elif not isinstance(raw_values, (list, tuple)):
+            raw_values = [raw_values]
+
+        for raw in raw_values:
+            if isinstance(raw, dict):
+                markup = raw.get("value") or raw.get("content") or raw.get("summary") or ""
+            else:
+                markup = raw
+            if not markup:
+                continue
+            soup = BeautifulSoup(str(markup), "html.parser")
             for image in soup.find_all("img"):
-                source = image.get("src") or image.get("data-src") or image.get("data-original")
+                source = (
+                    image.get("src")
+                    or image.get("data-src")
+                    or image.get("data-original")
+                    or image.get("data-lazy-src")
+                    or image.get("data-original-src")
+                )
                 if source:
                     candidates.append(str(source))
+                srcset = str(image.get("srcset") or "").strip()
+                if srcset:
+                    first_candidate = srcset.split(",")[0].strip().split(" ")[0]
+                    if first_candidate:
+                        candidates.append(first_candidate)
 
     for candidate in candidates:
         resolved = valid_image_url(candidate, base_url, image_domains)
@@ -1108,7 +1130,7 @@ def extract_article_text(item: dict[str, Any]) -> str:
         response = HTTP.get(
             article_url,
             headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
-            timeout=(5, 8),
+            timeout=(5, 12),
             allow_redirects=True,
         )
         response.raise_for_status()
