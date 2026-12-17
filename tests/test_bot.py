@@ -3,133 +3,223 @@ import unittest
 from pathlib import Path
 
 from bot import (
-    canonical_url,
-    classify_category,
-    is_duplicate,
-    is_low_quality,
-    news_label,
-    render_post,
+    clean_feed_summary,
+    host_allowed,
+    is_duplicate_item,
+    render_match_post,
+    render_news_post,
+    same_event,
 )
 
 
-class EditorialFilterTests(unittest.TestCase):
-    def test_rejects_live_broadcast_card(self):
-        item = {
-            "title": "Team news: Panathinaikos and Brighton LIVE!",
-            "summary": "Follow the match live.",
-        }
-        self.assertTrue(is_low_quality(item))
+class FeedCleaningTests(unittest.TestCase):
+    def test_read_more_is_removed_and_marked_incomplete(self):
+        text, incomplete = clean_feed_summary("The club announced a new deal. Read more →")
+        self.assertEqual(text, "The club announced a new deal.")
+        self.assertTrue(incomplete)
 
-    def test_rejects_russian_live_broadcast(self):
-        item = {
-            "title": "Новости команд «Панатинаикос» и «Брайтон» в прямом эфире",
-            "summary": "Текстовая трансляция матча.",
-        }
-        self.assertTrue(is_low_quality(item))
+    def test_complete_summary_is_retained(self):
+        text, incomplete = clean_feed_summary("The club confirmed a new contract. The player signed for three years.")
+        self.assertFalse(incomplete)
+        self.assertIn("three years", text)
 
-    def test_keeps_substantive_transfer_news(self):
-        item = {
-            "title": "Manchester United consider move for midfielder this January",
-            "summary": "The club are assessing several options.",
-        }
-        self.assertFalse(is_low_quality(item))
-
-    def test_keeps_substantive_russian_news(self):
-        item = {
-            "title": "Дешам опроверг слухи о напряжённых отношениях с Зиданом",
-            "summary": "Тренер сборной Франции прокомментировал сообщения СМИ.",
-        }
-        self.assertFalse(is_low_quality(item))
-
-    def test_summary_live_word_does_not_remove_real_news(self):
-        item = {
-            "title": "Manchester United appoint new sporting director after review",
-            "summary": "The announcement was made during a live press conference.",
-        }
-        self.assertFalse(is_low_quality(item))
+    def test_ellipsis_is_marked_incomplete(self):
+        _, incomplete = clean_feed_summary("The club announced that the player will...")
+        self.assertTrue(incomplete)
 
 
-class CategorizationTests(unittest.TestCase):
-    def test_detects_transfers(self):
-        self.assertEqual(
-            classify_category("Chelsea open talks over a permanent transfer for winger"),
-            "Трансферы",
+class SourceFilteringTests(unittest.TestCase):
+    def test_domain_allowlist_accepts_official_subdomain(self):
+        self.assertTrue(host_allowed("www.realmadrid.com", ["realmadrid.com"]))
+
+    def test_domain_allowlist_rejects_unrelated_domain(self):
+        self.assertFalse(host_allowed("example.com", ["realmadrid.com"]))
+
+    def test_source_configuration_is_curated(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = json.loads((root / "config" / "sources.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(sources), 4)
+        club = sources[0]
+        self.assertEqual(club["source_type"], "club_official")
+        self.assertGreaterEqual(len(club["allowed_domains"]), 8)
+        self.assertIn("realmadrid.com", club["allowed_domains"])
+        self.assertIn("fcbarcelona.com", club["allowed_domains"])
+        self.assertTrue(any(s["source_type"] == "transfer_insider" for s in sources))
+        self.assertTrue(any(s["source_type"] == "transfer_media" for s in sources))
+
+    def test_match_competitions_are_configured(self):
+        root = Path(__file__).resolve().parents[1]
+        competitions = json.loads(
+            (root / "config" / "match_competitions.json").read_text(encoding="utf-8")
         )
-
-    def test_detects_injuries(self):
-        self.assertEqual(
-            classify_category("Нападающий пропустит матч из-за травмы"),
-            "Травмы",
-        )
-
-    def test_detects_coach_news(self):
-        self.assertEqual(
-            classify_category("Клуб объявил об отставке главного тренера"),
-            "Тренеры",
-        )
-
-    def test_detects_national_teams(self):
-        self.assertEqual(
-            classify_category("Сборная Франции объявила состав на чемпионат мира"),
-            "Сборные",
-        )
-
-
-class AttributionTests(unittest.TestCase):
-    def test_explicit_rumor_gets_warning(self):
-        item = {"title": "Club linked with striker amid transfer rumours", "summary": ""}
-        self.assertIn("СЛУХ", news_label(item))
-
-    def test_official_club_feed_is_not_confused_with_media_report(self):
-        item = {
-            "title": "Liverpool confirm new contract for academy player",
-            "summary": "",
-            "source_type": "club",
-        }
-        self.assertIn("ОФИЦИАЛЬНЫЙ САЙТ КЛУБА", news_label(item))
-
-    def test_post_escapes_html_and_shows_category(self):
-        item = {
-            "title": "Клуб объявил о трансфере игрока <новость>",
-            "summary": "Клуб подтвердил сделку.",
-            "source": "Источник & СМИ",
-            "source_type": "media",
-        }
-        post = render_post(item)
-        self.assertIn("&lt;новость&gt;", post)
-        self.assertIn("Источник &amp; СМИ", post)
-        self.assertIn("#Трансферы", post)
+        ids = {int(row["id"]) for row in competitions}
+        self.assertTrue({1, 2, 3, 39, 61, 78, 135, 140, 848}.issubset(ids))
 
 
 class DeduplicationTests(unittest.TestCase):
-    def test_canonical_url_removes_tracking_parameters(self):
-        self.assertEqual(
-            canonical_url("https://www.example.com/story/?utm_source=test&fbclid=123&id=4"),
-            "https://example.com/story?id=4",
+    def test_paraphrased_transfer_story_is_same_event(self):
+        self.assertTrue(
+            same_event(
+                "Bayern Munich open to selling Karl for 60 million euros",
+                "Bayern could part ways with Karl for 60m",
+                "Трансферы",
+            )
         )
 
-    def test_seen_url_is_duplicate(self):
-        state = {"seen_urls": ["https://example.com/story"], "seen_titles": []}
-        self.assertTrue(is_duplicate("https://example.com/story", "A meaningful football headline", state))
+    def test_different_player_is_not_same_transfer_event(self):
+        self.assertFalse(
+            same_event(
+                "Bayern Munich open to selling Karl for 60 million euros",
+                "Bayern Munich open to selling Musiala for 60 million euros",
+                "Трансферы",
+            )
+        )
+
+    def test_material_refutation_can_be_published_as_update(self):
+        state = {
+            "seen_urls": [],
+            "seen_titles": ["Bayern Munich are considering selling Karl"],
+            "seen_events": [
+                {
+                    "title": "Bayern Munich are considering selling Karl",
+                    "source_type": "transfer_insider",
+                    "category": "Трансферы",
+                }
+            ],
+        }
+        item = {
+            "url": "https://example.com/refutation",
+            "title": "Bayern опроверг информацию о продаже Карла",
+            "category": "Трансферы",
+            "source_type": "transfer_media",
+        }
+        self.assertFalse(is_duplicate_item(item, state))
+
+    def test_same_url_is_always_duplicate(self):
+        state = {
+            "seen_urls": ["https://example.com/story"],
+            "seen_titles": [],
+            "seen_events": [],
+        }
+        item = {
+            "url": "https://example.com/story",
+            "title": "Bayern have confirmed a transfer",
+            "category": "Трансферы",
+            "source_type": "club_official",
+        }
+        self.assertTrue(is_duplicate_item(item, state))
 
 
-class SourceConfigurationTests(unittest.TestCase):
-    def test_has_at_least_ten_unique_sources(self):
-        path = Path(__file__).resolve().parents[1] / "config" / "sources.json"
-        sources = json.loads(path.read_text(encoding="utf-8"))
-        self.assertGreaterEqual(len(sources), 10)
-        urls = [source["url"] for source in sources]
-        self.assertEqual(len(urls), len(set(urls)))
+class NewsRenderingTests(unittest.TestCase):
+    def test_news_post_has_clean_title_body_and_attribution(self):
+        item = {
+            "title": "Реал Мадрид объявил о продлении контракта",
+            "source": "Официальный сайт «Реал Мадрид»",
+            "source_type": "club_official",
+        }
+        post = render_news_post(item, "Клуб подтвердил новое соглашение с футболистом.")
+        self.assertIn("<b>Реал Мадрид объявил о продлении контракта</b>", post)
+        self.assertIn("\n\nКлуб подтвердил", post)
+        self.assertIn("Источник: <b>Официальный сайт", post)
+        self.assertNotIn("#", post)
+        self.assertNotIn("Читать дальше", post)
+        self.assertNotIn("https://", post)
 
-    def test_each_source_has_required_fields(self):
-        path = Path(__file__).resolve().parents[1] / "config" / "sources.json"
-        sources = json.loads(path.read_text(encoding="utf-8"))
-        for source in sources:
-            self.assertTrue(source.get("name"))
-            self.assertTrue(source.get("url", "").startswith("https://"))
-            self.assertIn(source.get("language"), {"ru", "en"})
-            self.assertIn(source.get("source_type"), {"media", "club"})
-            self.assertIsInstance(source.get("priority"), (int, float))
+    def test_transfer_insider_attribution_is_named_without_link(self):
+        item = {
+            "title": "Manchester City are interested in midfielder",
+            "source": "Дэвид Орнштейн — The Athletic",
+            "source_type": "transfer_insider",
+            "reporter_label": "Дэвид Орнштейн",
+        }
+        post = render_news_post(item, "Клуб рассматривает возможность трансфера игрока.")
+        self.assertIn("По информации: <b>Дэвид Орнштейн</b>", post)
+        self.assertNotIn("https://", post)
+
+
+class MatchRenderingTests(unittest.TestCase):
+    def sample_match(self):
+        return {
+            "fixture": {"id": 123, "status": {"short": "FT"}},
+            "league": {"id": 140, "name": "La Liga"},
+            "teams": {
+                "home": {"name": "Barcelona"},
+                "away": {"name": "Real Madrid"},
+            },
+            "goals": {"home": 1, "away": 2},
+            "score": {"penalty": {"home": None, "away": None}},
+            "events": [
+                {
+                    "time": {"elapsed": 25, "extra": None},
+                    "type": "Goal",
+                    "detail": "Normal Goal",
+                    "team": {"name": "Barcelona"},
+                    "player": {"name": "Robert Lewandowski"},
+                    "assist": {"name": "Lamine Yamal"},
+                },
+                {
+                    "time": {"elapsed": 54, "extra": None},
+                    "type": "Goal",
+                    "detail": "Normal Goal",
+                    "team": {"name": "Real Madrid"},
+                    "player": {"name": "Vinicius Junior"},
+                    "assist": {"name": "Jude Bellingham"},
+                },
+                {
+                    "time": {"elapsed": 82, "extra": 2},
+                    "type": "Goal",
+                    "detail": "Penalty",
+                    "team": {"name": "Real Madrid"},
+                    "player": {"name": "Kylian Mbappe"},
+                    "assist": {"name": "-"},
+                },
+            ],
+            "lineups": [
+                {
+                    "team": {"name": "Barcelona"},
+                    "formation": "4-3-3",
+                    "startXI": [{"player": {"name": "Robert Lewandowski"}}],
+                    "substitutes": [{"player": {"name": "Ferran Torres"}}],
+                },
+                {
+                    "team": {"name": "Real Madrid"},
+                    "formation": "4-4-2",
+                    "startXI": [{"player": {"name": "Vinicius Junior"}}],
+                    "substitutes": [{"player": {"name": "Rodrygo"}}],
+                },
+            ],
+        }
+
+    def test_complete_result_contains_score_goals_assists_and_lineups(self):
+        post = render_match_post(
+            self.sample_match(),
+            {"140": "Ла Лига"},
+            [
+                {
+                    "player": {"name": "D. Costa", "type": "Missing Fixture", "reason": "Knee Injury"},
+                    "team": {"name": "Bayern Munich"},
+                }
+            ],
+        )
+        self.assertIsNotNone(post)
+        self.assertIn("<b>Барселона 1:2 Реал Мадрид</b>", post)
+        self.assertIn("25′ Robert Lewandowski — голевая передача: Lamine Yamal", post)
+        self.assertIn("82+2′ Kylian Mbappe (пенальти)", post)
+        self.assertIn("Составы:", post)
+        self.assertIn("Запасные", post)
+        self.assertIn("Не сыграют", post)
+        self.assertNotIn("https://", post)
+        self.assertNotIn("#", post)
+
+    def test_incomplete_goal_data_blocks_match_post(self):
+        match = self.sample_match()
+        match["events"] = match["events"][:2]
+        self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
+
+    def test_nil_score_blocks_match_post(self):
+        match = self.sample_match()
+        match["goals"]["home"] = None
+        self.assertIsNone(render_match_post(match, {"140": "Ла Лига"}))
 
 
 if __name__ == "__main__":
