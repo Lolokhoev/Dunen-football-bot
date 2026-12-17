@@ -21,6 +21,10 @@ from bot import (
     is_bayern_item,
     is_duplicate_item,
     is_low_quality,
+    is_allowed_highlightly_competition,
+    is_highlightly_bayern_match,
+    normalize_highlightly_match,
+    normalize_highlightly_lineups,
     lineup_lines,
     make_source_line,
     parse_telegram_channel_html,
@@ -385,8 +389,9 @@ class SourceConfigurationTests(unittest.TestCase):
         competitions = json.loads(
             (root / "config" / "match_competitions.json").read_text(encoding="utf-8")
         )
-        ids = {int(row["id"]) for row in competitions}
-        self.assertEqual(ids, {2, 78, 81, 529})
+        names = {row["name"] for row in competitions}
+        self.assertEqual(names, {"Бундеслига", "Кубок Германии", "Лига чемпионов УЕФА", "Суперкубок Германии"})
+        self.assertTrue(all(row.get("aliases") for row in competitions))
 
     def test_official_social_accounts_are_listed(self):
         root = Path(__file__).resolve().parents[1]
@@ -395,6 +400,118 @@ class SourceConfigurationTests(unittest.TestCase):
         )
         platforms = {row["platform"] for row in accounts["accounts"]}
         self.assertTrue({"X", "Instagram", "YouTube", "WhatsApp"}.issubset(platforms))
+
+
+class HighlightlyAdapterTests(unittest.TestCase):
+    def sample_highlightly_match(self, status="Finished", score="2 - 1"):
+        return {
+            "id": 9981,
+            "date": "2026-12-17T19:30:00.000Z",
+            "homeTeam": {"id": 901, "name": "Bayern München", "type": "club"},
+            "awayTeam": {"id": 902, "name": "Borussia Dortmund", "type": "club"},
+            "league": {"id": 42, "season": 2026, "name": "Bundesliga"},
+            "state": {
+                "description": status,
+                "clock": 90,
+                "score": {"current": score, "penalties": ""},
+            },
+        }
+
+    def test_detects_bayern_even_with_german_umlaut(self):
+        self.assertTrue(is_highlightly_bayern_match(self.sample_highlightly_match()))
+
+    def test_rejects_non_bayern_highlightly_fixture(self):
+        match = self.sample_highlightly_match()
+        match["homeTeam"]["name"] = "Real Madrid"
+        match["awayTeam"]["name"] = "Borussia Dortmund"
+        self.assertFalse(is_highlightly_bayern_match(match))
+
+    def test_competition_alias_matches_highlightly_league_name(self):
+        match = self.sample_highlightly_match()
+        competitions = [
+            {"name": "Бундеслига", "aliases": ["Bundesliga", "German Bundesliga"]}
+        ]
+        self.assertTrue(is_allowed_highlightly_competition(match, competitions))
+
+    def test_normalizes_highlightly_goal_events_and_assists(self):
+        match = self.sample_highlightly_match()
+        detail = {
+            **match,
+            "events": [
+                {
+                    "team": {"id": 901, "name": "Bayern München"},
+                    "time": "21'",
+                    "type": "Goal",
+                    "player": "H. Kane",
+                    "assist": "M. Olise",
+                },
+                {
+                    "team": {"id": 902, "name": "Borussia Dortmund"},
+                    "time": "55'",
+                    "type": "Goal",
+                    "player": "S. Guirassy",
+                    "assist": "J. Brandt",
+                },
+                {
+                    "team": {"id": 901, "name": "Bayern München"},
+                    "time": "84+1",
+                    "type": "Penalty",
+                    "player": "H. Kane",
+                    "assist": "",
+                },
+            ],
+        }
+        normalized = normalize_highlightly_match(match, detail)
+        self.assertIsNotNone(normalized)
+        self.assertEqual(normalized["teams"]["home"]["id"], BAYERN_TEAM_ID)
+        self.assertEqual(normalized["goals"], {"home": 2, "away": 1})
+        self.assertEqual(len(get_goal_events(normalized["events"])), 3)
+        post = render_match_post(normalized, {})
+        self.assertIn("<b>Бавария 2-1 Боруссия Дортмунд</b>", post)
+
+    def test_scoreless_future_fixture_can_be_normalized_for_preview(self):
+        match = self.sample_highlightly_match("Not started", "")
+        normalized = normalize_highlightly_match(match)
+        self.assertIsNotNone(normalized)
+        self.assertEqual(normalized["goals"], {"home": 0, "away": 0})
+        self.assertIn("Бавария", render_match_preview(normalized, {}))
+
+    def test_finished_match_without_score_is_rejected(self):
+        match = self.sample_highlightly_match("Finished", "")
+        self.assertIsNone(normalize_highlightly_match(match))
+
+    def test_normalizes_highlightly_lineup_grid_and_bench(self):
+        payload = {
+            "homeTeam": {
+                "id": 901,
+                "name": "Bayern München",
+                "formation": "4-2-3-1",
+                "initialLineup": [
+                    [{"name": "Manuel Neuer", "number": 1, "position": "Goalkeeper"}],
+                    [{"name": "Dayot Upamecano", "number": 2, "position": "Defender"}],
+                ],
+                "substitutes": [{"name": "Jonas Urbig", "number": 40, "position": "Goalkeeper"}],
+            },
+            "awayTeam": {
+                "id": 902,
+                "name": "Borussia Dortmund",
+                "formation": "4-3-3",
+                "initialLineup": [[{"name": "Gregor Kobel", "number": 1, "position": "Goalkeeper"}]],
+                "substitutes": [],
+            },
+        }
+        lineups = normalize_highlightly_lineups(payload)
+        self.assertEqual(len(lineups), 2)
+        self.assertEqual(lineups[0]["team"]["id"], BAYERN_TEAM_ID)
+        self.assertEqual(lineups[0]["startXI"][0]["player"]["name"], "Manuel Neuer")
+        normalized = normalize_highlightly_match(
+            self.sample_highlightly_match("Not started", ""),
+            None,
+            payload,
+        )
+        post = render_bayern_lineup_update(normalized)
+        self.assertIn("Мануэль Нойер", post)
+        self.assertNotIn("Грегор Кобель", post)
 
 
 class MatchReportingTests(unittest.TestCase):
