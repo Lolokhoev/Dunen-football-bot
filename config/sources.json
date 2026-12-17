@@ -71,7 +71,7 @@
   },
   {
     "name": "Bavarian Football Works — профильное медиа",
-    "url": "https://www.bavarianfootballworks.com/rss/current",
+    "url": "https://www.bavarianfootballworks.com/rss/index.xml",
     "language": "en",
     "source_type": "club_media",
     "allowed_domains": [
