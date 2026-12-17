@@ -305,6 +305,37 @@ class TranslationTests(unittest.TestCase):
 
 
 class TelegramInsiderTests(unittest.TestCase):
+    def test_extracts_trusted_photo_from_fabrizio_public_telegram_post(self):
+        html = """
+        <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/12">
+          <div class="tgme_widget_message">
+            <div class="tgme_widget_message_photo_wrap"
+                 style="background-image:url('https://cdn4.telesco.pe/file/bayern-photo.jpg')"></div>
+            <div class="tgme_widget_message_text" dir="auto">
+              Bayern Munich reach agreement with Jamal Musiala.<br>
+              The club are now working on the final details of a new contract.
+            </div>
+            <a class="tgme_widget_message_date" href="https://t.me/FabrizioRomanoTG/12">
+              <time datetime="2026-12-17T18:00:00+00:00"></time>
+            </a>
+          </div>
+        </div>
+        """
+        rows = parse_telegram_channel_html(
+            html.encode("utf-8"),
+            {
+                "name": "Fabrizio Romano",
+                "reporter_label": "Фабрицио Романо",
+                "language": "en",
+                "include_keywords": ["agreement", "transfer", "contract"],
+                "image_allowed_domains": ["telesco.pe", "t.me"],
+                "image_credit": "Фабрицио Романо",
+            },
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["image_url"], "https://cdn4.telesco.pe/file/bayern-photo.jpg")
+        self.assertEqual(rows[0]["image_credit"], "Фабрицио Романо")
+
     def test_keeps_only_fabrizio_posts_about_bayern(self):
         html = """
         <div class="tgme_widget_message_wrap" data-post="FabrizioRomanoTG/10">
