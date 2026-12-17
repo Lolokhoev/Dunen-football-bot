@@ -17,5 +17,7 @@
   "last_match_list_poll_at": "",
   "last_match_detail_poll_at": "",
   "cached_bayern_fixtures": [],
-  "active_bayern_fixture_id": ""
+  "active_bayern_fixture_id": "",
+  "match_detail_poll_at_by_fixture": {},
+  "lineup_poll_at_by_fixture": {}
 }
