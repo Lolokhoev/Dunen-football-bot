@@ -5,6 +5,7 @@ from pathlib import Path
 from bot import (
     clean_feed_summary,
     host_allowed,
+    source_display_name,
     is_duplicate_item,
     render_match_post,
     render_news_post,
@@ -34,6 +35,10 @@ class SourceFilteringTests(unittest.TestCase):
 
     def test_domain_allowlist_rejects_unrelated_domain(self):
         self.assertFalse(host_allowed("example.com", ["realmadrid.com"]))
+
+    def test_official_subdomain_gets_club_name(self):
+        source = {"name": "Official clubs", "domain_labels": {"realmadrid.com": "Официальный сайт «Реал Мадрид»"}}
+        self.assertEqual(source_display_name(source, "news.realmadrid.com"), "Официальный сайт «Реал Мадрид»")
 
     def test_source_configuration_is_curated(self):
         root = Path(__file__).resolve().parents[1]
