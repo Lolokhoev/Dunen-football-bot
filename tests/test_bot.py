@@ -1,6 +1,8 @@
 import json
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
+import time
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -10,6 +12,7 @@ from bot import (
     classify_category,
     clean_feed_summary,
     extract_known_people,
+    fetch_source,
     get_goal_events,
     host_allowed,
     injury_lines,
@@ -327,6 +330,39 @@ class SourceConfigurationTests(unittest.TestCase):
         self.assertEqual(len(official), 1)
         self.assertIn("fcbayern.com", official[0]["allowed_domains"])
         self.assertIn("fcbayern.com", official[0]["url"])
+
+    def test_google_news_decoding_is_deferred_until_article_is_selected(self):
+        profile = sample_people()
+        entry = {
+            "title": "Bayern Munich discuss new contract with Jamal Musiala",
+            "link": "https://news.google.com/rss/articles/CBMiTest?oc=5",
+            "published_parsed": time.struct_time((2026, 12, 17, 18, 0, 0, 4, 351, 0)),
+            "summary": "Bayern Munich are discussing a long contract with Jamal Musiala and want to agree terms.",
+            "source": {"href": "https://www.bild.de"},
+        }
+        parsed = SimpleNamespace(entries=[entry], bozo=False, bozo_exception=None)
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.content = b"<rss/>"
+        source = {
+            "name": "BILD",
+            "url": "https://news.google.com/rss/search?q=FC+Bayern",
+            "language": "en",
+            "source_type": "transfer_media",
+            "allowed_domains": ["bild.de"],
+            "include_keywords": ["contract"],
+            "priority": 1.2,
+            "bayern_only": True,
+        }
+        with patch("bot.HTTP.get", return_value=response), \
+             patch("bot.feedparser.parse", return_value=parsed), \
+             patch("bot.gnewsdecoder") as decoder:
+            rows = fetch_source(source, profile)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Bayern Munich", rows[0]["title"])
+        self.assertEqual(rows[0]["source_domain"], "bild.de")
+        self.assertTrue(rows[0]["url"].startswith("https://news.google.com/"))
+        decoder.assert_not_called()
 
     def test_curated_transfer_sources_are_included(self):
         root = Path(__file__).resolve().parents[1]
