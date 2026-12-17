@@ -1875,8 +1875,51 @@ def is_allowed_highlightly_competition(
     return league_name in aliases
 
 
+def get_highlightly_bayern_team_id(
+    api_key: str,
+    state: dict[str, Any],
+) -> int | None:
+    cached = state.get("highlightly_team_id")
+    if cached:
+        try:
+            return int(cached)
+        except (TypeError, ValueError):
+            state.pop("highlightly_team_id", None)
+
+    for name in ("Bayern München", "Bayern Munich", "FC Bayern München"):
+        rows = highlightly_get(
+            "/teams",
+            {"name": name, "type": "club", "limit": 10, "offset": 0},
+            api_key,
+            state,
+        )
+        if not isinstance(rows, list):
+            continue
+        candidates = [
+            row for row in rows
+            if isinstance(row, dict)
+            and normalized_text(row.get("name", "")) in {
+                "bayern munchen", "bayern munich", "fc bayern munchen", "fc bayern",
+            }
+        ]
+        if candidates:
+            team_id = candidates[0].get("id")
+            if team_id is not None:
+                state["highlightly_team_id"] = int(team_id)
+                write_state(state)
+                log.info(
+                    "Highlightly: команда «Бавария» найдена, provider team ID=%s.",
+                    team_id,
+                )
+                return int(team_id)
+
+    log.warning("Highlightly не нашёл первую команду «Баварии» в справочнике teams.")
+    return None
+
+
 def highlightly_matches_for_date(
     date_value: str,
+    team_id: int,
     api_key: str,
     state: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -1886,7 +1929,7 @@ def highlightly_matches_for_date(
             "/matches",
             {
                 "date": date_value,
-                side: HIGHLIGHTLY_BAYERN_NAME,
+                side: team_id,
                 "timezone": TIMEZONE_NAME,
                 "limit": 20,
                 "offset": 0,
@@ -1907,6 +1950,10 @@ def publish_bayern_matches_highlightly(
     competitions: list[dict[str, Any]],
     dry_run: bool,
 ) -> int:
+    provider_team_id = get_highlightly_bayern_team_id(api_key, state)
+    if provider_team_id is None:
+        return 0
+
     today = datetime.now(ZoneInfo(TIMEZONE_NAME)).date()
     dates = [
         (today - timedelta(days=1)).isoformat(),
@@ -1916,7 +1963,7 @@ def publish_bayern_matches_highlightly(
 
     summaries: dict[str, dict[str, Any]] = {}
     for date_value in dates:
-        rows = highlightly_matches_for_date(date_value, api_key, state)
+        rows = highlightly_matches_for_date(date_value, provider_team_id, api_key, state)
         for row in rows:
             match_id = str(row.get("id", ""))
             if not match_id:
