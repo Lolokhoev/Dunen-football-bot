@@ -527,21 +527,59 @@ def is_duplicate_item(
 ) -> bool:
     url = item.get("url", "")
     title = plain_text(item.get("title", ""))
+    source_title = plain_text(item.get("source_title") or item.get("original_title") or title)
+    candidate_titles = list(dict.fromkeys(value for value in (title, source_title) if value))
     if url and url in state.get("seen_urls", []):
         return True
 
-    is_update = is_material_update(title)
+    is_update = any(is_material_update(value) for value in candidate_titles)
     category = item.get("category", "Главное")
     official_transfer_update = item.get("source_type") == "club_official" and category == "Трансферы"
 
     for old_title in state.get("seen_titles", []):
-        if SequenceMatcher(None, normalized_text(title), normalized_text(str(old_title))).ratio() >= 0.95:
+        old_value = plain_text(old_title)
+        if not old_value:
+            continue
+        if any(
+            SequenceMatcher(None, normalized_text(candidate), normalized_text(old_value)).ratio() >= 0.95
+            for candidate in candidate_titles
+        ):
             if not is_update and not official_transfer_update:
                 return True
 
+    current_summary = plain_text(item.get("summary", ""))
     for record in state.get("seen_events", []):
-        old_title = str(record.get("title", ""))
-        if not old_title or not same_event(title, old_title, category, people):
+        if not isinstance(record, dict):
+            continue
+        old_titles = list(dict.fromkeys(
+            plain_text(value)
+            for value in (
+                record.get("title", ""),
+                record.get("source_title", ""),
+                record.get("original_title", ""),
+            )
+            if value
+        ))
+        old_category = str(record.get("category", category))
+        event_category = "Трансферы" if "Трансферы" in {category, old_category} else category
+
+        matched = any(
+            same_event(candidate, old_title, event_category, people)
+            for candidate in candidate_titles
+            for old_title in old_titles
+        )
+        if not matched and current_summary:
+            old_summary = plain_text(record.get("summary", ""))
+            matched = (
+                len(current_summary) >= 120
+                and len(old_summary) >= 120
+                and SequenceMatcher(
+                    None,
+                    normalized_text(current_summary),
+                    normalized_text(old_summary),
+                ).ratio() >= 0.90
+            )
+        if not matched:
             continue
         if is_update:
             continue
@@ -999,31 +1037,58 @@ def extract_article_image(
 
 
 def editorial_excerpt(value: str, max_chars: int = 650) -> str:
-    text_value = re.sub(r"\s+", " ", plain_text(value)).strip()
-    if len(text_value) <= max_chars:
-        return text_value
+    raw = html.unescape(str(value or "")).strip()
+    if not raw:
+        return ""
 
-    sentences = re.split(r"(?<=[.!?])\s+", text_value)
+    if re.search(r"</?(?:p|div|h[1-6]|li|br)\b", raw, flags=re.IGNORECASE):
+        paragraphs = html_to_paragraphs(raw)
+    else:
+        paragraphs = [
+            re.sub(r"\s+", " ", plain_text(part)).strip()
+            for part in re.split(r"\n\s*\n|\r?\n", raw)
+            if plain_text(part)
+        ]
+    paragraphs = [paragraph for paragraph in paragraphs if paragraph]
+    if not paragraphs:
+        paragraphs = [plain_text(raw)]
+    if not paragraphs:
+        return ""
+
     selected: list[str] = []
-    current = 0
-    for sentence in sentences:
-        sentence = sentence.strip()
-        if not sentence:
-            continue
-        extra = len(sentence) + (1 if selected else 0)
-        if current + extra > max_chars:
+    remaining = max(1, max_chars)
+    truncated = False
+
+    for paragraph in paragraphs:
+        sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+        picked: list[str] = []
+        for sentence in sentences:
+            sentence = sentence.strip()
+            if not sentence:
+                continue
+            extra = len(sentence) + (1 if picked else 0)
+            if extra > remaining:
+                if not selected and not picked:
+                    clipped = sentence[:remaining].rsplit(" ", 1)[0].strip()
+                    if clipped:
+                        picked.append(clipped.rstrip(" ,;:"))
+                        remaining -= len(picked[-1])
+                truncated = True
+                break
+            picked.append(sentence)
+            remaining -= extra
+        if picked:
+            selected.append(" ".join(picked))
+        if truncated or remaining <= 0:
             break
-        selected.append(sentence)
-        current += extra
 
-    if selected:
-        excerpt = " ".join(selected)
-        if len(excerpt) < len(text_value):
-            excerpt = excerpt.rstrip(" .") + "…"
-        return excerpt
+    if not selected:
+        clipped = paragraphs[0][:max_chars].rsplit(" ", 1)[0].strip()
+        return clipped.rstrip(" ,;:") + "…" if clipped else ""
 
-    clipped = text_value[:max_chars].rsplit(" ", 1)[0].strip()
-    return clipped.rstrip(" ,;:") + "…"
+    if truncated or sum(len(part) for part in selected) < sum(len(part) for part in paragraphs):
+        selected[-1] = selected[-1].rstrip(" .") + "…"
+    return "\n\n".join(selected)
 
 
 def extract_article_text(item: dict[str, Any]) -> str:
@@ -1145,11 +1210,19 @@ def render_news_post(item: dict[str, Any], body: str) -> str:
     title = html.escape(title_text)
     content = html.escape(body_text)
     category = item.get("category", "Главное")
+    category_prefix = {
+        "Трансферы": "🔄 ТРАНСФЕРЫ",
+        "Состав и травмы": "🏥 КОМАНДА",
+        "Тренерский штаб": "🎙 ТРЕНЕРСКИЙ ШТАБ",
+        "Матчи": "🏟 МАТЧИ",
+        "Главное": "🔴 BAYERN",
+    }.get(category, "🔴 BAYERN")
 
-    lines = [f"<b>{title}</b>", "", content]
+    lines = [f"<b>{category_prefix}</b>", "", f"<b>{title}</b>", "", content]
     source_line = make_source_line(item, category)
     if source_line:
         lines.extend(["", source_line])
+    lines.extend(["", "@DUNENFOOTBALL ❤️🤍"])
 
     message = "\n".join(lines)
     return message if len(message) <= MAX_TELEGRAM_CHARS else ""
@@ -1166,15 +1239,16 @@ def render_news_photo_caption(item: dict[str, Any], body: str) -> str:
         "Главное": "🔴 BAYERN",
     }.get(category, "🔴 BAYERN")
 
-    body_text = plain_text(body)
+    body_text = str(body or "").strip()
     if body_text.lower().startswith(title_text.lower()):
         body_text = body_text[len(title_text):].lstrip(" \n—–:;,.")
     source_line = make_source_line(item, category)
     credit = html.escape(str(item.get("image_credit") or item.get("source") or ""))
     photo_line = f"Фото: <b>{credit}</b>" if credit else ""
+    signature = "@DUNENFOOTBALL ❤️🤍"
     max_caption = 980
 
-    for excerpt_limit in (620, 520, 420, 320, 220):
+    for excerpt_limit in (420, 360, 300, 240, 180):
         excerpt = editorial_excerpt(body_text, excerpt_limit)
         lines = [
             f"<b>{category_prefix}</b>",
@@ -1187,6 +1261,7 @@ def render_news_photo_caption(item: dict[str, Any], body: str) -> str:
             lines.extend(["", source_line])
         if photo_line:
             lines.extend(["", photo_line])
+        lines.extend(["", signature])
         caption = "\n".join(lines)
         if len(caption) <= max_caption:
             return caption
@@ -1197,6 +1272,7 @@ def render_news_photo_caption(item: dict[str, Any], body: str) -> str:
         lines.extend(["", source_line])
     if photo_line:
         lines.extend(["", photo_line])
+    lines.extend(["", signature])
     caption = "\n".join(lines)
     return caption if len(caption) <= 1024 else ""
 
@@ -1353,13 +1429,32 @@ def reset_daily_counters(state: dict[str, Any]) -> None:
 
 
 def remember_news_item(item: dict[str, Any], state: dict[str, Any]) -> None:
-    state.setdefault("seen_urls", []).append(item.get("url", ""))
-    state.setdefault("seen_titles", []).append(item["title"])
+    url = str(item.get("url", "") or "")
+    title = plain_text(item.get("title", ""))
+    source_title = plain_text(item.get("source_title") or item.get("original_title") or title)
+    summary = plain_text(item.get("summary", ""))
+    source_summary = plain_text(item.get("source_summary") or summary)
+
+    state.setdefault("seen_urls", [])
+    if url and url not in state["seen_urls"]:
+        state["seen_urls"].append(url)
+
+    state.setdefault("seen_titles", [])
+    for value in dict.fromkeys((title, source_title)):
+        if value and value not in state["seen_titles"]:
+            state["seen_titles"].append(value)
+
     state.setdefault("seen_events", []).append({
-        "title": item["title"],
+        "title": title,
+        "source_title": source_title,
+        "summary": summary[:500],
+        "source_summary": source_summary[:500],
+        "source_language": item.get("language", ""),
         "source_type": item.get("source_type", ""),
         "category": item.get("category", "Главное"),
-        "people": sorted(extract_known_people(item["title"] + " " + item.get("summary", ""))),
+        "people": sorted(extract_known_people(
+            " ".join((title, source_title, summary, source_summary))
+        )),
         "published": item.get("published").isoformat() if item.get("published") else "",
     })
     state["news_posts_today"] = int(state.get("news_posts_today", 0)) + 1
@@ -1441,6 +1536,10 @@ def publish_news(
             duplicate_count += 1
             continue
 
+        # Keep the publisher's original text: the translated title is what readers
+        # see, but the original headline is essential for cross-source deduplication.
+        item["source_title"] = plain_text(item.get("title", ""))
+        item["source_summary"] = plain_text(item.get("summary", ""))
         article_fetches += 1
         body = article_body_for_post(item)
         if not body or len(body) < minimum_news_body_chars(item):
@@ -1456,6 +1555,13 @@ def publish_news(
             continue
         item["title"], body_ru = translated
         item["summary"] = body_ru
+
+        # Run a second event-level check after translation. This catches the same
+        # story when different outlets use different URLs or languages.
+        if is_duplicate_item(item, state, people):
+            duplicate_count += 1
+            log.info("Повтор инфоповода после перевода пропущен: %s (%s)", item["title"], item["source"])
+            continue
 
         post = render_news_post(item, body_ru)
         if not post:
