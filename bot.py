@@ -35,15 +35,15 @@ TRANSLATE_URL = "https://api.mymemory.translated.net/get"
 TELEGRAM_URL = "https://api.telegram.org/bot{token}/{method}"
 API_FOOTBALL_URL = "https://v3.football.api-sports.io"
 
-DEFAULT_MAX_AGE_HOURS = 72
-DEFAULT_MAX_NEWS_POSTS = 1
-DEFAULT_MAX_NEWS_POSTS_PER_DAY = 2
+DEFAULT_MAX_AGE_HOURS = 8
+DEFAULT_MAX_NEWS_POSTS = 5
+DEFAULT_MAX_NEWS_POSTS_PER_DAY = 20
 DEFAULT_MAX_MATCH_POSTS = 1
 DEFAULT_MAX_TRANSLATION_CHARS_PER_DAY = 4500
 MAX_ITEMS_PER_FEED = 60
 MAX_STATE_ITEMS = 2500
 MAX_TELEGRAM_CHARS = 3800
-MAX_SOURCE_BODY_CHARS = 2600
+MAX_SOURCE_BODY_CHARS = 750
 MAX_TRANSLATION_CHUNK_BYTES = 440
 TIMEZONE_NAME = "Europe/Berlin"
 FINAL_STATUSES = {"FT", "AET", "PEN"}
@@ -57,11 +57,11 @@ log = logging.getLogger("bayern-mia-san-mia")
 
 HTTP = requests.Session()
 RETRY = Retry(
-    total=2,
-    connect=2,
-    read=2,
-    status=2,
-    backoff_factor=0.6,
+    total=1,
+    connect=1,
+    read=0,
+    status=1,
+    backoff_factor=0.25,
     status_forcelist=(429, 500, 502, 503, 504),
     allowed_methods=frozenset({"GET"}),
 )
@@ -308,6 +308,73 @@ def host_allowed(host: str, allowed: list[str]) -> bool:
     return any(host == domain or host.endswith("." + domain) for domain in allowed)
 
 
+def valid_image_url(value: str, base_url: str = "", allowed_domains: list[str] | None = None) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    candidate = urljoin(base_url, raw)
+    parts = urlsplit(candidate)
+    if parts.scheme.lower() not in {"https", "http"} or not parts.hostname:
+        return ""
+    if parts.username or parts.password:
+        return ""
+    host = parts.hostname.lower().removeprefix("www.")
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
+        return ""
+    if allowed_domains and not host_allowed(host, allowed_domains):
+        return ""
+    if parts.scheme.lower() == "http":
+        candidate = urlunsplit(("https", parts.netloc, parts.path, parts.query, ""))
+    else:
+        candidate = urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
+    return candidate
+
+
+def extract_feed_image(
+    entry: Any,
+    base_url: str,
+    allowed_domains: list[str],
+    image_allowed_domains: list[str] | None = None,
+) -> str:
+    image_domains = image_allowed_domains or allowed_domains
+    candidates: list[str] = []
+
+    for key in ("media_content", "media_thumbnail", "enclosures"):
+        value = entry.get(key, []) or []
+        if isinstance(value, dict):
+            value = [value]
+        for row in value:
+            if not isinstance(row, dict):
+                continue
+            media_type = str(row.get("type", "")).lower()
+            media_url = row.get("url") or row.get("href")
+            if media_url and (not media_type or media_type.startswith("image/")):
+                candidates.append(str(media_url))
+
+    for link in entry.get("links", []) or []:
+        if not isinstance(link, dict):
+            continue
+        rel = str(link.get("rel", "")).lower()
+        media_type = str(link.get("type", "")).lower()
+        if rel == "enclosure" and media_type.startswith("image/") and link.get("href"):
+            candidates.append(str(link["href"]))
+
+    for content_key in ("summary", "description"):
+        raw = entry.get(content_key, "")
+        if raw:
+            soup = BeautifulSoup(str(raw), "html.parser")
+            for image in soup.find_all("img"):
+                source = image.get("src") or image.get("data-src") or image.get("data-original")
+                if source:
+                    candidates.append(str(source))
+
+    for candidate in candidates:
+        resolved = valid_image_url(candidate, base_url, image_domains)
+        if resolved:
+            return resolved
+    return ""
+
+
 def get_bayern_people() -> dict[str, Any]:
     return load_json(PEOPLE_FILE, {"club_terms": ["FC Bayern","Bayern München"], "people": [], "exclude_terms": []})
 
@@ -501,7 +568,7 @@ def resolve_google_news_url(value: str, title: str = "") -> str:
     if normal_host(value) != "news.google.com":
         return value
     try:
-        decoded = gnewsdecoder(value, timeout=7.0)
+        decoded = gnewsdecoder(value, timeout=4.5)
     except Exception as exc:
         log.info("Не удалось декодировать Google News ссылку «%s»: %s", title, exc)
         return ""
@@ -616,7 +683,7 @@ def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[st
 
     try:
         feed_client = requests if source.get("source_type") == "club_official" else HTTP
-        feed_timeout = (5, 10) if source.get("source_type") == "club_official" else (8, 15)
+        feed_timeout = (4, 8)
         response = feed_client.get(
             url,
             headers={
@@ -660,6 +727,12 @@ def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[st
                 domain = "news.google.com"
 
             summary_raw = entry.get("summary", "") or entry.get("description", "")
+            image_url = extract_feed_image(
+                entry,
+                link,
+                allowed_domains,
+                list(source.get("image_allowed_domains", [])) or allowed_domains,
+            )
             if not summary_raw and entry.get("content"):
                 content_rows = entry.get("content", [])
                 if content_rows:
@@ -702,6 +775,8 @@ def fetch_source(source: dict[str, Any], people: dict[str, Any]) -> list[dict[st
                 "priority": float(source.get("priority", 1.0)),
                 "allowed_domains": allowed_domains,
                 "bayern_dedicated": bool(source.get("bayern_dedicated", False)),
+                "image_url": image_url,
+                "image_credit": str(source.get("image_credit") or source_display_name(source, domain)),
             })
 
         log.info(
@@ -806,6 +881,100 @@ def extract_jsonld_article_body(soup: BeautifulSoup) -> str:
     return ""
 
 
+def extract_jsonld_article_image(soup: BeautifulSoup) -> str:
+    def walk(value: Any) -> str:
+        if isinstance(value, dict):
+            image = value.get("image")
+            if isinstance(image, str) and image.strip():
+                return image.strip()
+            if isinstance(image, dict):
+                candidate = image.get("url") or image.get("contentUrl")
+                if candidate:
+                    return str(candidate).strip()
+            if isinstance(image, list):
+                for candidate in image:
+                    found = walk({"image": candidate})
+                    if found:
+                        return found
+            for child in value.values():
+                found = walk(child)
+                if found:
+                    return found
+        elif isinstance(value, list):
+            for child in value:
+                found = walk(child)
+                if found:
+                    return found
+        elif isinstance(value, str) and value.startswith(("https://", "http://")):
+            return value
+        return ""
+
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        try:
+            data = json.loads(script.string or script.get_text())
+        except (json.JSONDecodeError, TypeError):
+            continue
+        found = walk(data)
+        if found:
+            return found
+    return ""
+
+
+def extract_article_image(
+    soup: BeautifulSoup,
+    base_url: str,
+    allowed_domains: list[str],
+) -> str:
+    candidates: list[str] = []
+    for selector in (
+        'meta[property="og:image"]',
+        'meta[property="og:image:secure_url"]',
+        'meta[name="twitter:image"]',
+        'meta[name="twitter:image:src"]',
+    ):
+        node = soup.select_one(selector)
+        if node and node.get("content"):
+            candidates.append(str(node.get("content")))
+
+    jsonld_image = extract_jsonld_article_image(soup)
+    if jsonld_image:
+        candidates.append(jsonld_image)
+
+    for candidate in candidates:
+        resolved = valid_image_url(candidate, base_url, allowed_domains)
+        if resolved:
+            return resolved
+    return ""
+
+
+def editorial_excerpt(value: str, max_chars: int = 650) -> str:
+    text_value = re.sub(r"\s+", " ", plain_text(value)).strip()
+    if len(text_value) <= max_chars:
+        return text_value
+
+    sentences = re.split(r"(?<=[.!?])\s+", text_value)
+    selected: list[str] = []
+    current = 0
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        extra = len(sentence) + (1 if selected else 0)
+        if current + extra > max_chars:
+            break
+        selected.append(sentence)
+        current += extra
+
+    if selected:
+        excerpt = " ".join(selected)
+        if len(excerpt) < len(text_value):
+            excerpt = excerpt.rstrip(" .") + "…"
+        return excerpt
+
+    clipped = text_value[:max_chars].rsplit(" ", 1)[0].strip()
+    return clipped.rstrip(" ,;:") + "…"
+
+
 def extract_article_text(item: dict[str, Any]) -> str:
     try:
         article_url = str(item.get("url", "")).strip()
@@ -823,7 +992,7 @@ def extract_article_text(item: dict[str, Any]) -> str:
         response = HTTP.get(
             article_url,
             headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
-            timeout=(8, 18),
+            timeout=(5, 8),
             allow_redirects=True,
         )
         response.raise_for_status()
@@ -833,6 +1002,11 @@ def extract_article_text(item: dict[str, Any]) -> str:
             return ""
 
         soup = BeautifulSoup(response.content, "html.parser")
+        if not item.get("image_url"):
+            image_domains = list(item.get("image_allowed_domains", [])) or allowed
+            item["image_url"] = extract_article_image(soup, response.url, image_domains)
+        if not item.get("image_credit"):
+            item["image_credit"] = str(item.get("source", ""))
         jsonld = extract_jsonld_article_body(soup)
         if jsonld:
             return jsonld
@@ -858,20 +1032,21 @@ def extract_article_text(item: dict[str, Any]) -> str:
 
 
 def article_body_for_post(item: dict[str, Any]) -> str:
+    max_chars = max(250, int(os.getenv("MAX_NEWS_BODY_CHARS", "600")))
     if item.get("telegram_full_post"):
-        return str(item.get("summary", "")).strip()
+        return editorial_excerpt(str(item.get("summary", "")), max_chars)
 
     full_text = extract_article_text(item)
     if full_text:
-        return full_text
+        return editorial_excerpt(full_text, max_chars)
 
     # A complete RSS excerpt is acceptable; a teaser is never published.
     summary = plain_text(item.get("summary", ""))
-    if item.get("summary_incomplete") or len(summary) < 240:
+    if item.get("summary_incomplete") or len(summary) < 120:
         return ""
     if summary.endswith(("…", "...")):
         return ""
-    return summary
+    return editorial_excerpt(summary, max_chars)
 
 
 def make_source_line(item: dict[str, Any], category: str) -> str:
@@ -907,6 +1082,49 @@ def render_news_post(item: dict[str, Any], body: str) -> str:
 
     message = "\n".join(lines)
     return message if len(message) <= MAX_TELEGRAM_CHARS else ""
+
+
+def render_news_photo_caption(item: dict[str, Any], body: str) -> str:
+    title_text = plain_text(item.get("title", ""))
+    category = str(item.get("category", "Главное"))
+    category_prefix = {
+        "Трансферы": "🔄 ТРАНСФЕРЫ",
+        "Состав и травмы": "🏥 КОМАНДА",
+        "Тренерский штаб": "🎙 КОМПАНДА",
+        "Матчи": "🏟 МАТЧ",
+        "Главное": "🔴 BAYERN",
+    }.get(category, "🔴 BAYERN")
+
+    source_line = make_source_line(item, category)
+    credit = html.escape(str(item.get("image_credit") or item.get("source") or ""))
+    photo_line = f"Фото: <b>{credit}</b>" if credit else ""
+    max_caption = 980
+
+    for excerpt_limit in (620, 520, 420, 320, 220):
+        excerpt = editorial_excerpt(body, excerpt_limit)
+        lines = [
+            f"<b>{category_prefix}</b>",
+            "",
+            f"<b>{html.escape(title_text)}</b>",
+            "",
+            html.escape(excerpt),
+        ]
+        if source_line:
+            lines.extend(["", source_line])
+        if photo_line:
+            lines.extend(["", photo_line])
+        caption = "\n".join(lines)
+        if len(caption) <= max_caption:
+            return caption
+
+    title = html.escape(title_text[:180])
+    lines = [f"<b>{category_prefix}</b>", "", f"<b>{title}</b>"]
+    if source_line:
+        lines.extend(["", source_line])
+    if photo_line:
+        lines.extend(["", photo_line])
+    caption = "\n".join(lines)
+    return caption if len(caption) <= 1024 else ""
 
 
 def telegram_api(token: str, method: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -969,6 +1187,23 @@ def send_telegram(token: str, chat_id: str, text: str) -> None:
             "text": text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
+        },
+    )
+
+
+def send_telegram_photo(token: str, chat_id: str, photo_url: str, caption: str) -> None:
+    if not caption or len(caption) > 1024:
+        raise ValueError("Подпись к фото должна быть не длиннее 1024 символов.")
+    if not valid_image_url(photo_url):
+        raise ValueError("Некорректный URL фотографии.")
+    telegram_api(
+        token,
+        "sendPhoto",
+        {
+            "chat_id": chat_id,
+            "photo": photo_url,
+            "caption": caption,
+            "parse_mode": "HTML",
         },
     )
 
@@ -1050,25 +1285,17 @@ def remember_news_item(item: dict[str, Any], state: dict[str, Any]) -> None:
 
 
 def interleave_by_source(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    priorities: dict[str, float] = {}
-    for item in items:
-        source = str(item.get("source", ""))
-        grouped.setdefault(source, []).append(item)
-        priorities[source] = max(priorities.get(source, 0.0), float(item.get("priority", 1.0)))
-    for rows in grouped.values():
-        rows.sort(key=lambda row: row["published"], reverse=True)
-    source_order = sorted(grouped, key=lambda source: (-priorities[source], source.lower()))
-    result: list[dict[str, Any]] = []
-    while True:
-        added = False
-        for source in source_order:
-            if grouped[source]:
-                result.append(grouped[source].pop(0))
-                added = True
-        if not added:
-            break
-    return result
+    # For a breaking-news channel, recency beats source rotation.
+    # Source priority is only a tie-breaker when publication times are equal.
+    return sorted(
+        items,
+        key=lambda item: (
+            item.get("published") or datetime.min.replace(tzinfo=timezone.utc),
+            float(item.get("priority", 1.0)),
+            str(item.get("source", "")).lower(),
+        ),
+        reverse=True,
+    )
 
 
 def publish_news(
@@ -1091,7 +1318,7 @@ def publish_news(
             last_dt = datetime.fromisoformat(last_published)
             if last_dt.tzinfo is None:
                 last_dt = last_dt.replace(tzinfo=timezone.utc)
-            min_interval = max(0, int(os.getenv("MIN_NEWS_INTERVAL_HOURS", "2")))
+            min_interval = max(0, int(os.getenv("MIN_NEWS_INTERVAL_HOURS", "0")))
             if datetime.now(timezone.utc) - last_dt < timedelta(hours=min_interval):
                 log.info("Соблюдается интервал между публикациями; новостной пост пока не нужен.")
                 return 0
@@ -1138,11 +1365,7 @@ def publish_news(
             log.info("Пропущен неполный материал: %s (%s)", item["title"], item["source"])
             continue
         if len(body) > MAX_SOURCE_BODY_CHARS:
-            log.info(
-                "Материал слишком длинный для бесплатного полного перевода (%d знаков), пропущен: %s",
-                len(body), item["title"],
-            )
-            continue
+            body = editorial_excerpt(body, MAX_SOURCE_BODY_CHARS)
 
         translated = translate_story(item, body, state)
         if not translated:
@@ -1156,17 +1379,28 @@ def publish_news(
             log.info("Готовый пост превышает лимит Telegram, пропущен без обрезания: %s", item["title"])
             continue
 
+        photo_caption = render_news_photo_caption(item, body_ru) if item.get("image_url") else ""
         if dry_run:
-            print("\n" + "=" * 50 + "\n" + post + "\n")
+            print("\n" + "=" * 50 + "\n" + (photo_caption or post) + "\n")
+            if item.get("image_url"):
+                print("PHOTO: " + str(item["image_url"]))
         else:
             try:
-                send_telegram(token, chat_id, post)
-            except (requests.RequestException, RuntimeError) as exc:
+                if item.get("image_url") and photo_caption:
+                    try:
+                        send_telegram_photo(token, chat_id, str(item["image_url"]), photo_caption)
+                        log.info("Новость опубликована с фотографией (%s): %s", item.get("image_credit"), item["title"])
+                    except RuntimeError as photo_error:
+                        log.warning("Фото не принято Telegram, отправляю текст без изображения: %s", photo_error)
+                        send_telegram(token, chat_id, post)
+                else:
+                    send_telegram(token, chat_id, post)
+            except (requests.RequestException, RuntimeError, ValueError) as exc:
                 log.error("Не удалось подтвердить отправку новости «%s»: %s", item["title"], exc)
                 break
             remember_news_item(item, state)
             log.info("Опубликована новость о «Баварии»: %s (%s)", item["title"], item["source"])
-            time.sleep(1)
+            time.sleep(0.5)
         sent += 1
 
     log.info(
