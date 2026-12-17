@@ -183,6 +183,11 @@ jobs:
               or remote.get("channel_branding_applied")
               or current.get("channel_branding_applied")
           )
+          merged["channel_branding_version"] = max(
+              int(baseline.get("channel_branding_version", 0) or 0),
+              int(remote.get("channel_branding_version", 0) or 0),
+              int(current.get("channel_branding_version", 0) or 0),
+          )
 
           remote_path.parent.mkdir(parents=True, exist_ok=True)
           remote_path.write_text(
