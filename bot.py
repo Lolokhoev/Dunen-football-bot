@@ -202,7 +202,7 @@ DENIAL_MARKERS = (
     "not interested", "not negotiating", "dismissed the report", "rejected the offer",
 )
 CONFIRMATION_MARKERS = (
-    "официально", "подтвердил", "подтвержден", "подписал контракт", "согласовал",
+    "официально", "подтвердил", "подтвержден", "подтверждает", "подтвердила", "confirm", "confirms", "подписал контракт", "согласовал",
     "завершил переход", "объявил о подписании", "officially", "confirmed", "completes move",
     "completed move", "signed a contract", "agreement reached", "announced the signing",
 )
@@ -247,7 +247,6 @@ def is_duplicate_item(item: dict[str, Any], state: dict[str, Any]) -> bool:
             continue
         if is_update:
             continue
-        # Official confirmation from a club is a meaningful update over a media report.
         return True
     return False
 
