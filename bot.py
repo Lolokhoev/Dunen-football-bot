@@ -398,14 +398,14 @@ def is_bayern_relevant(text: str, people: dict[str, Any] | None = None) -> bool:
 
 
 NON_FOOTBALL_PATTERNS = [
-    r"\\bviagogo\\b",
-    r"\\bticket(?:s|ing)?\\b.{0,90}\\b(?:resale|reselling|trading|scalping|court|lawsuit|legal dispute|ruling)\\b",
-    r"\\b(?:resale|reselling|trading|scalping|court|lawsuit|legal dispute|ruling)\\b.{0,90}\\bticket(?:s|ing)?\\b",
-    r"\\b(?:police|polizei|polizeieinsatz|sek(?:-einsatz)?|special forces|fire brigade|feuerwehr)\\b",
-    r"\\b(?:arson|set (?:himself|herself|themselves) on fire|threatens? to set .* on fire|threatens? to burn)\\b",
-    r"\\b(?:unknown man|unidentified man|masked man|unbekannter|vermummter)\\b",
-    r"\\b(?:criminal case|crime scene|criminal investigation|security incident|police operation)\\b",
-    r"\\b(?:anzünden|brandstiftung|sich anzünden|feuer legen)\\b",
+    r"\bviagogo\b",
+    r"\bticket(?:s|ing)?\b.{0,90}\b(?:resale|reselling|trading|scalping|court|lawsuit|legal dispute|ruling)\b",
+    r"\b(?:resale|reselling|trading|scalping|court|lawsuit|legal dispute|ruling)\b.{0,90}\bticket(?:s|ing)?\b",
+    r"\b(?:police|polizei|polizeieinsatz|sek(?:-einsatz)?|special forces|fire brigade|feuerwehr)\b",
+    r"\b(?:arson|set (?:himself|herself|themselves) on fire|threatens? to set .* on fire|threatens? to burn)\b",
+    r"\b(?:unknown man|unidentified man|masked man|unbekannter|vermummter)\b",
+    r"\b(?:criminal case|crime scene|criminal investigation|security incident|police operation)\b",
+    r"\b(?:anzünden|brandstiftung|sich anzünden|feuer legen)\b",
 ]
 
 
@@ -854,8 +854,8 @@ LOW_QUALITY_PATTERNS = [
     r"\bpress conference live\b",
     r"\b(?:shop|store|merchandise|replica kit|training wear|buy now|tickets? on sale)\b",
     r"магазин|форма сезона|футболка клуба|билеты в продаже",
-    r"\\b(?:aufstellung|liveticker|live-ticker|ticker)\\b",
-    r"\\b(?:trikot|trikotrahmen|fanartikel|fanshop|limited edition|poster|rahmen)\\b",
+    r"\b(?:aufstellung|liveticker|live-ticker|ticker)\b",
+    r"\b(?:trikot|trikotrahmen|fanartikel|fanshop|limited edition|poster|rahmen)\b",
     r"прямая трансляция|текстовая трансляция|смотреть онлайн",
     r"^составы команд|^стартовые составы|^расписание матчей",
     r"^календарь матчей|^результаты матчей за день|^обзор тура",
