@@ -188,6 +188,11 @@ jobs:
               int(remote.get("channel_branding_version", 0) or 0),
               int(current.get("channel_branding_version", 0) or 0),
           )
+          merged["highlightly_team_id"] = (
+              current.get("highlightly_team_id")
+              or remote.get("highlightly_team_id")
+              or baseline.get("highlightly_team_id")
+          )
 
           remote_path.parent.mkdir(parents=True, exist_ok=True)
           remote_path.write_text(
