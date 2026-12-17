@@ -1282,6 +1282,7 @@ def read_state() -> dict[str, Any]:
         "match_detail_poll_at_by_fixture": {},
         "lineup_poll_at_by_fixture": {},
         "active_bayern_fixture_id": "",
+        "highlightly_team_id": None,
         "highlightly_date": "",
         "highlightly_requests": 0,
         "channel_branding_applied": False,
