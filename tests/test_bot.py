@@ -48,7 +48,8 @@ class TelegramInsiderFeedTests(unittest.TestCase):
         }
         rows = parse_telegram_channel_html(html, source)
         self.assertEqual(len(rows), 1)
-        self.assertIn("agreement", rows[0]["summary"])
+        self.assertIn("agreement", rows[0]["title"])
+        self.assertIn("deal", rows[0]["summary"])
         self.assertNotIn("https://", rows[0]["summary"])
         self.assertEqual(rows[0]["source_type"], "transfer_insider")
         self.assertTrue(rows[0]["telegram_full_post"])
