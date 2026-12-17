@@ -1,113 +1,38 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101010">
-<meta name="description" content="DECISION — калькулятор бюджета, прибыли, покупок и жизненных решений.">
-<title>DECISION — калькулятор решений</title>
-<style>
-:root{color-scheme:dark;--bg:#0d0e10;--panel:#17191d;--panel2:#202329;--line:#30343b;--gold:#d9b45c;--text:#f4f1e9;--muted:#a6a8ad;--green:#85c99a;--red:#e58d83}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#29251b 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-header{max-width:1080px;margin:auto;padding:28px 20px 16px}.brand{display:flex;align-items:center;gap:12px}.mark{width:42px;height:42px;border:1px solid #806b3e;border-radius:13px;display:grid;place-items:center;color:var(--gold);font-weight:800;font-size:21px}h1{font-size:25px;letter-spacing:4px;color:var(--gold);margin:0}header p{margin:10px 0 0;color:var(--muted);max-width:640px}
-main{max-width:1080px;margin:auto;padding:0 16px 38px}.tabs{display:flex;gap:8px;overflow-x:auto;padding:12px 0 17px;scrollbar-width:thin}.tabs button{flex:0 0 auto}
-button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:11px;padding:10px 14px;font:inherit;cursor:pointer;transition:.15s}
-button:hover{border-color:var(--gold)}button.active,button.primary{background:var(--gold);color:#171717;border-color:var(--gold);font-weight:700}
-.panel{display:none;background:linear-gradient(145deg,#1b1d21,#151619);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,25px);margin-bottom:14px;box-shadow:0 10px 35px #0002}.panel.active{display:block}
-h2{font-size:20px;margin:0 0 6px}h3{font-size:15px;color:var(--gold);margin:18px 0 9px}.hint{color:var(--muted);font-size:13px;margin:0 0 17px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:13px}
-label{display:block;color:var(--muted);font-size:13px}input,select{display:block;width:100%;margin-top:6px;padding:12px;background:#101114;border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;min-width:0}input:focus,select:focus{outline:1px solid var(--gold);border-color:var(--gold)}
-.result{margin-top:17px;padding:16px;border-radius:13px;background:#101114;border:1px solid #3b3528}.result .value{font-size:clamp(22px,4vw,29px);font-weight:750;color:var(--gold);overflow-wrap:anywhere}.muted{color:var(--muted);font-size:13px}.good{color:var(--green)}.bad{color:var(--red)}
-.result-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.result-grid .value{font-size:21px}
-.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}.small{font-size:12px;color:var(--muted)}
-.history-item{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.history-item:last-child{border:0}
-footer{max-width:1080px;margin:auto;padding:4px 20px 28px;color:var(--muted);font-size:12px;line-height:1.6}
-@media(max-width:520px){header{padding-top:20px}.panel{border-radius:14px}.tabs{margin-right:-16px;padding-right:16px}.actions button{flex:1}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="DUNEN FOOTBALL — автоматические футбольные новости в Telegram.">
+  <title>DUNEN FOOTBALL — футбольные новости</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101114;--panel:#191b20;--line:#30333a;--gold:#d9b45c;--text:#f4f2ec;--muted:#a5a8b0}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -18%,#343020 0,transparent 46%),var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}
+    main{width:min(720px,100%);text-align:center}.mark{width:72px;height:72px;margin:0 auto 22px;border:1px solid #806b3e;border-radius:22px;display:grid;place-items:center;color:var(--gold);font-size:35px;font-weight:850}
+    h1{margin:0;color:var(--gold);font-size:clamp(34px,8vw,58px);letter-spacing:5px;line-height:1.1} .sub{margin:12px 0 34px;color:var(--muted);letter-spacing:2px;font-size:12px}
+    .card{padding:26px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(145deg,#1d2025,#16181c);text-align:left}
+    h2{margin:0 0 8px;font-size:20px}p{margin:0;color:var(--muted)}.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:22px 0}
+    .feature{border:1px solid var(--line);border-radius:13px;padding:14px;background:#121418}.feature b{display:block;color:var(--text);margin-bottom:4px}.cta{display:block;text-align:center;margin-top:22px;padding:14px 18px;border-radius:12px;background:var(--gold);color:#171717;text-decoration:none;font-weight:800}
+    footer{margin-top:22px;color:#777b84;font-size:12px}
+  </style>
 </head>
 <body>
-<header><div class="brand"><div class="mark">D</div><div><h1>DECISION</h1><div class="small">КАЛЬКУЛЯТОР РЕШЕНИЙ</div></div></div><p>Считай не числа. Принимай правильные решения.</p></header>
-<main>
-<nav class="tabs" aria-label="Разделы калькулятора">
-<button class="active" data-tab="budget">Бюджет</button><button data-tab="business">Бизнес</button><button data-tab="compare">Сравнение</button><button data-tab="goal">Накопления</button><button data-tab="shopping">Покупки</button><button data-tab="time">Время</button><button data-tab="history">История</button>
-</nav>
-<section id="budget" class="panel active">
-<h2>Личный бюджет</h2><p class="hint">Посмотри, сколько денег остаётся после обязательных расходов.</p>
-<div class="grid">
-<label>Доходы за месяц, ₽<input id="income" type="number" min="0" step="any" value="0"></label>
-<label>Расходы за месяц, ₽<input id="expenses" type="number" min="0" step="any" value="0"></label>
-<label>План накоплений, ₽<input id="saving" type="number" min="0" step="any" value="0"></label>
-</div><div class="result"><div class="result-grid"><div><div class="muted">Остаток</div><div class="value" id="balance">0 ₽</div></div><div><div class="muted">Доля накоплений от дохода</div><div class="value" id="savingRate">0%</div></div></div><p id="budgetNote" class="muted"></p></div>
-</section>
-<section id="business" class="panel">
-<h2>Прибыль и безубыточность</h2><p class="hint">Учитывай не только закупку, но и доставку, упаковку и другие расходы.</p>
-<div class="grid">
-<label>Цена продажи за единицу, ₽<input id="price" type="number" min="0" step="any" value="0"></label>
-<label>Закупка за единицу, ₽<input id="cost" type="number" min="0" step="any" value="0"></label>
-<label>Дополнительные расходы на единицу, ₽<input id="extra" type="number" min="0" step="any" value="0"></label>
-<label>Постоянные расходы на всю партию, ₽<input id="fixed" type="number" min="0" step="any" value="0"></label>
-<label>Количество единиц<input id="qty" type="number" min="0" step="1" value="1"></label>
-</div><div class="result"><div class="result-grid">
-<div><div class="muted">Чистая прибыль партии</div><div class="value" id="profitValue">0 ₽</div></div>
-<div><div class="muted">Прибыль с единицы</div><div class="value" id="unitProfit">0 ₽</div></div>
-<div><div class="muted">Маржа</div><div class="value" id="margin">0%</div></div>
-<div><div class="muted">Точка безубыточности</div><div class="value" id="breakEven">—</div></div>
-</div><p class="muted" id="businessNote"></p></div>
-</section>
-<section id="compare" class="panel">
-<h2>Какой вариант выгоднее?</h2><p class="hint">Сравни разовые затраты и выгоду двух решений. Вводи суммы за одинаковый период.</p>
-<div class="grid">
-<label>Вариант A — затраты, ₽<input id="aCost" type="number" min="0" value="0"></label><label>Вариант A — выгода, ₽<input id="aGain" type="number" min="0" value="0"></label>
-<label>Вариант B — затраты, ₽<input id="bCost" type="number" min="0" value="0"></label><label>Вариант B — выгода, ₽<input id="bGain" type="number" min="0" value="0"></label>
-</div><div class="result"><div class="result-grid"><div><div class="muted">Чистый результат A</div><div class="value" id="aNet">0 ₽</div></div><div><div class="muted">Чистый результат B</div><div class="value" id="bNet">0 ₽</div></div></div><p id="winner"></p></div>
-</section>
-<section id="goal" class="panel">
-<h2>План накоплений</h2><p class="hint">Узнай, сколько времени потребуется для достижения цели без займа.</p>
-<div class="grid"><label>Сумма цели, ₽<input id="target" type="number" min="0" value="100000"></label><label>Уже накоплено, ₽<input id="current" type="number" min="0" value="0"></label><label>Откладывать в месяц, ₽<input id="monthly" type="number" min="0" value="5000"></label></div>
-<div class="result"><div class="muted">Осталось накопить</div><div class="value" id="left">100 000 ₽</div><p id="months" class="muted"></p></div>
-</section>
-<section id="shopping" class="panel">
-<h2>Сравнение покупок</h2><p class="hint">Сравни стоимость единицы товара или рассчитай скидку.</p>
-<h3>Цена за единицу измерения</h3><div class="grid">
-<label>Цена упаковки A, ₽<input id="packA" type="number" min="0" value="0"></label><label>Количество в упаковке A<input id="amountA" type="number" min="0" step="any" value="1"></label>
-<label>Цена упаковки B, ₽<input id="packB" type="number" min="0" value="0"></label><label>Количество в упаковке B<input id="amountB" type="number" min="0" step="any" value="1"></label>
-</div><div class="result"><div class="result-grid"><div><div class="muted">Цена за единицу A</div><div class="value" id="unitA">—</div></div><div><div class="muted">Цена за единицу B</div><div class="value" id="unitB">—</div></div></div><p id="shoppingWinner" class="muted"></p></div>
-<h3>Расчёт скидки</h3><div class="grid"><label>Старая цена, ₽<input id="oldPrice" type="number" min="0" value="0"></label><label>Скидка, %<input id="discount" type="number" min="0" max="100" value="0"></label></div><div class="result"><div class="muted">Цена после скидки</div><div class="value" id="newPrice">0 ₽</div><div class="muted" id="savedMoney"></div></div>
-</section>
-<section id="time" class="panel">
-<h2>Стоимость времени</h2><p class="hint">Оцени, сколько времени уходит на занятие и какова его условная стоимость.</p>
-<div class="grid"><label>Часов в день<input id="hours" type="number" min="0" max="24" step="any" value="2"></label><label>Дней в неделю<input id="days" type="number" min="0" max="7" value="5"></label><label>Условная стоимость часа, ₽<input id="hourValue" type="number" min="0" value="300"></label></div>
-<div class="result"><div class="muted">Время за неделю</div><div class="value" id="weekly">10 часов</div><div class="muted" id="timeValue"></div><div class="muted" id="yearTime"></div></div>
-</section>
-<section id="history" class="panel">
-<h2>История расчётов</h2><p class="hint">Последние результаты хранятся только в этом браузере на устройстве.</p><div id="historyList" class="muted">Пока нет сохранённых расчётов.</div><div class="actions"><button id="clearHistory">Очистить историю</button></div>
-</section>
-</main>
-<footer>DECISION — инструмент для расчётов и сравнения вариантов. Расчёты выполняются на устройстве; история хранится локально в браузере. Данные могут исчезнуть при очистке данных браузера. Результаты не являются финансовой, юридической или религиозной консультацией. Калькулятор не рекомендует процентные кредиты и не выносит заключений о халяльности сделок.</footer>
-<script>
-const $=id=>document.getElementById(id);
-const n=id=>{const el=$(id),v=Number(el.value);return el.value.trim()===''||!Number.isFinite(v)||v<0?0:v};
-const fmt=v=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number.isFinite(v)?v:0)+' ₽';
-const safe=(id,v)=>{if($(id))$(id).textContent=v};
-let historyItems=[];try{historyItems=JSON.parse(localStorage.getItem('decision-history')||'[]');if(!Array.isArray(historyItems))historyItems=[]}catch(e){historyItems=[]}
-function saveHistory(label,result){const entry={label,result,at:new Date().toLocaleString('ru-RU')};historyItems.unshift(entry);historyItems=historyItems.slice(0,20);try{localStorage.setItem('decision-history',JSON.stringify(historyItems))}catch(e){}renderHistory()}
-function renderHistory(){const box=$('historyList');box.replaceChildren();if(!historyItems.length){box.textContent='Пока нет сохранённых расчётов.';return}historyItems.forEach(item=>{const row=document.createElement('div');row.className='history-item';const left=document.createElement('span'),right=document.createElement('span');left.textContent=item.label+' · '+item.at;right.textContent=item.result;row.append(left,right);box.append(row)})}
-function calc(){
-const bal=n('income')-n('expenses'),inc=n('income');safe('balance',fmt(bal));safe('savingRate',inc>0?(100*n('saving')/inc).toFixed(1)+'%':'—');safe('budgetNote',bal>=n('saving')?'План накоплений помещается в остаток.':'План накоплений превышает остаток после расходов.'); 
-const p=n('price'),variable=n('cost')+n('extra'),q=n('qty'),fixed=n('fixed'),unit=p-variable,profit=unit*q-fixed,margin=p>0?100*profit/(p*q||1):0,be=unit>0?Math.ceil(fixed/unit):null;
-safe('profitValue',fmt(profit));safe('unitProfit',fmt(unit));safe('margin',p>0?margin.toFixed(1)+'%':'—');safe('breakEven',be===null?'Нет':' '+be+' шт.');safe('businessNote',unit<=0?'Цена продажи не покрывает переменные расходы на единицу.':(q<be?'Для безубыточности нужно продать ещё '+(be-q)+' шт.':'При заданном объёме точка безубыточности достигнута.'));
-const a=n('aGain')-n('aCost'),b=n('bGain')-n('bCost');safe('aNet',fmt(a));safe('bNet',fmt(b));safe('winner',a===b?'Оба варианта дают одинаковый чистый результат.':(a>b?'Вариант A':'Вариант B')+' выгоднее на '+fmt(Math.abs(a-b))+'.');
-const left=Math.max(0,n('target')-n('current'));safe('left',fmt(left));safe('months',left===0?'Цель достигнута.':n('monthly')>0?'До цели примерно '+Math.ceil(left/n('monthly'))+' месяцев.':'Укажи ежемесячный взнос больше нуля.');
-const ua=n('amountA')>0?n('packA')/n('amountA'):null,ub=n('amountB')>0?n('packB')/n('amountB'):null;safe('unitA',ua===null?'—':fmt(ua));safe('unitB',ub===null?'—':fmt(ub));safe('shoppingWinner',ua===null||ub===null?'Укажи количество в обеих упаковках.':Math.abs(ua-ub)<0.000001?'Цена за единицу одинаковая.':(ua<ub?'Упаковка A':'Упаковка B')+' дешевле на единицу.');
-const old=n('oldPrice'),disc=Math.min(100,n('discount')),newp=old*(1-disc/100);safe('newPrice',fmt(newp));safe('savedMoney','Экономия: '+fmt(old-newp));
-const hours=Math.min(24,n('hours')),days=Math.min(7,n('days')),weekly=hours*days;safe('weekly',weekly+' часов');safe('timeValue','Условная стоимость: '+fmt(weekly*n('hourValue'))+' в неделю.');safe('yearTime','За год: '+(weekly*52).toLocaleString('ru-RU')+' часов.');
-}
-document.querySelectorAll('input').forEach(el=>el.addEventListener('input',calc));
-document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===btn));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===btn.dataset.tab));}));
-$('clearHistory').addEventListener('click',()=>{historyItems=[];try{localStorage.removeItem('decision-history')}catch(e){}renderHistory()});
-function saveOnChange(ids,label,fn){ids.forEach(id=>$(id).addEventListener('change',()=>{calc();saveHistory(label,fn())}))}
-saveOnChange(['income','expenses','saving'],'Бюджет',()=>fmt(n('income')-n('expenses')));saveOnChange(['price','cost','extra','fixed','qty'],'Прибыль',()=>fmt((n('price')-n('cost')-n('extra'))*n('qty')-n('fixed')));
-saveOnChange(['aCost','aGain','bCost','bGain'],'Сравнение',()=>fmt(Math.max(n('aGain')-n('aCost'),n('bGain')-n('bCost'))));saveOnChange(['target','current','monthly'],'Накопления',()=>Math.max(0,n('target')-n('current'))+' ₽ осталось');
-saveOnChange(['packA','amountA','packB','amountB','oldPrice','discount'],'Покупки',()=>fmt(n('oldPrice')*(1-Math.min(100,n('discount'))/100)));saveOnChange(['hours','days','hourValue'],'Время',()=>((n('hours')*n('days'))+' ч/нед.'));
-calc();renderHistory();
-</script>
-</body></html>
+  <main>
+    <div class="mark">D</div>
+    <h1>DUNEN FOOTBALL</h1>
+    <div class="sub">МИРОВОЙ ФУТБОЛ · КОРОТКО И ПО ДЕЛУ</div>
+    <section class="card">
+      <h2>Главное о футболе — в одном канале</h2>
+      <p>Новости клубов и сборных, трансферы, матчи и важные события мирового футбола. Короткие текстовые публикации на русском языке.</p>
+      <div class="features">
+        <div class="feature"><b>Мировой футбол</b><p>Новости из разных лиг и турниров.</p></div>
+        <div class="feature"><b>Источники</b><p>Футбольные СМИ и тематические ленты.</p></div>
+        <div class="feature"><b>Без лишнего</b><p>Короткий формат и указание источника.</p></div>
+      </div>
+      <a class="cta" href="https://t.me/DUNENFOOTBALL" target="_blank" rel="noopener">Открыть Telegram-канал</a>
+    </section>
+    <footer>Проект DUNEN FOOTBALL · Автоматическая публикация новостей</footer>
+  </main>
+</body>
+</html>
