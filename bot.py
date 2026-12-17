@@ -311,9 +311,11 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
         except (ValueError, TypeError):
             continue
 
-        message = plain_text(text_node.get_text(" ", strip=True))
-        message = re.sub(r"https?://\S+", "", message).strip()
-        message = re.sub(r"\s+", " ", message)
+        message = "\n".join(
+            plain_text(part) for part in text_node.stripped_strings if plain_text(part)
+        )
+        message = re.sub(r"https?://\S+", "", message)
+        message = re.sub(r"\n{3,}", "\n\n", message).strip()
         if len(message) < 70:
             continue
 
@@ -329,10 +331,17 @@ def parse_telegram_channel_html(content: bytes, source: dict[str, Any]) -> list[
         if not link:
             continue
 
-        title = message
+        parts = [part.strip() for part in message.splitlines() if part.strip()]
+        title = parts[0] if parts else message
+        body = "\n".join(parts[1:]).strip()
+        if not body:
+            sentences = re.split(r"(?<=[.!?])\s+", message, maxsplit=1)
+            if len(sentences) > 1:
+                title, body = sentences[0].strip(), sentences[1].strip()
+            else:
+                body = message
         if len(title) > 160:
-            sentence = re.split(r"(?<=[.!?])\s+", title, maxsplit=1)
-            title = sentence[0][:160].strip()
+            title = title[:157].rsplit(" ", 1)[0].strip() + "…"
         title = re.sub(r"^[^\wА-Яа-яЁё]+", "", title).strip()
         rows.append({
             "title": title,
@@ -618,8 +627,12 @@ def article_body_for_post(item: dict[str, Any]) -> str:
 
 
 def render_news_post(item: dict[str, Any], body: str) -> str:
-    title = html.escape(plain_text(item["title"]))
-    content = html.escape(body.strip())
+    title_text = plain_text(item["title"])
+    body_text = body.strip()
+    if body_text.lower().startswith(title_text.lower()):
+        body_text = body_text[len(title_text):].lstrip(" \n—–:;,.")
+    title = html.escape(title_text)
+    content = html.escape(body_text)
     source_type = item.get("source_type", "")
     source = html.escape(str(item.get("source", "")))
 
