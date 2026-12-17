@@ -1,98 +1,154 @@
 [
   {
-    "name": "Чемпионат",
-    "url": "https://www.championat.com/rss/news/football/",
-    "language": "ru",
-    "source_type": "media",
-    "region": "Россия и мир",
-    "priority": 1.15
-  },
-  {
-    "name": "Спорт-Экспресс",
-    "url": "https://www.sport-express.ru/services/materials/news/football/se/",
-    "language": "ru",
-    "source_type": "media",
-    "region": "Россия и мир",
-    "priority": 1.15
-  },
-  {
-    "name": "Football España",
-    "url": "https://www.football-espana.net/feed",
+    "name": "Официальные сайты клубов",
+    "url": "https://news.google.com/rss/search?q=(site%3Arealmadrid.com%20OR%20site%3Afcbarcelona.com%20OR%20site%3Afcbayern.com%20OR%20site%3Amancity.com%20OR%20site%3Aliverpoolfc.com%20OR%20site%3Aarsenal.com%20OR%20site%3Amanutd.com%20OR%20site%3Apsg.fr%20OR%20site%3Ajuventus.com%20OR%20site%3Ainter.it%20OR%20site%3Aacmilan.com)&hl=en-US&gl=US&ceid=US:en",
     "language": "en",
-    "source_type": "media",
-    "region": "Испания",
-    "priority": 1
+    "source_type": "club_official",
+    "allowed_domains": [
+      "realmadrid.com",
+      "fcbarcelona.com",
+      "fcbayern.com",
+      "mancity.com",
+      "liverpoolfc.com",
+      "arsenal.com",
+      "manutd.com",
+      "psg.fr",
+      "juventus.com",
+      "inter.it",
+      "acmilan.com"
+    ],
+    "domain_labels": {
+      "realmadrid.com": "Официальный сайт «Реал Мадрид»",
+      "fcbarcelona.com": "Официальный сайт «Барселона»",
+      "fcbayern.com": "Официальный сайт «Бавария»",
+      "mancity.com": "Официальный сайт «Манчестер Сити»",
+      "liverpoolfc.com": "Официальный сайт «Ливерпуль»",
+      "arsenal.com": "Официальный сайт «Арсенал»",
+      "manutd.com": "Официальный сайт «Манчестер Юнайтед»",
+      "psg.fr": "Официальный сайт «ПСЖ»",
+      "juventus.com": "Официальный сайт «Ювентус»",
+      "inter.it": "Официальный сайт «Интер»",
+      "acmilan.com": "Официальный сайт «Милан»"
+    },
+    "priority": 1.35
   },
   {
-    "name": "Soccer.ru",
-    "url": "https://www.soccer.ru/rss.xml",
-    "language": "ru",
-    "source_type": "media",
-    "region": "Россия и мир",
-    "priority": 1
-  },
-  {
-    "name": "Евро-Футбол",
-    "url": "https://www.euro-football.ru/feed",
-    "language": "ru",
-    "source_type": "media",
-    "region": "Россия и мир",
-    "priority": 1
-  },
-  {
-    "name": "Sportbox",
-    "url": "https://news.sportbox.ru/taxonomy/term/118/0/feed",
-    "language": "ru",
-    "source_type": "media",
-    "region": "Россия и мир",
-    "priority": 1
-  },
-  {
-    "name": "BBC Sport",
-    "url": "https://feeds.bbci.co.uk/sport/football/rss.xml",
+    "name": "Дэвид Орнштейн — The Athletic",
+    "url": "https://www.nytimes.com/athletic/rss/author/david-ornstein/",
     "language": "en",
-    "source_type": "media",
-    "region": "Мировой футбол",
-    "priority": 1.2
-  },
-  {
-    "name": "Sky Sports",
-    "url": "https://www.skysports.com/rss/11095",
-    "language": "en",
-    "source_type": "media",
-    "region": "Мировой футбол",
-    "priority": 1.1
-  },
-  {
-    "name": "The Guardian",
-    "url": "https://www.theguardian.com/football/rss",
-    "language": "en",
-    "source_type": "media",
-    "region": "Мировой футбол",
-    "priority": 1.1
+    "source_type": "transfer_insider",
+    "reporter_label": "Дэвид Орнштейн",
+    "allowed_domains": [
+      "nytimes.com",
+      "theathletic.com"
+    ],
+    "include_keywords": [
+      "transfer",
+      "transfers",
+      "sign",
+      "signs",
+      "signed",
+      "signing",
+      "loan",
+      "bid",
+      "offer",
+      "interest",
+      "target",
+      "deal",
+      "contract",
+      "release clause",
+      "departure",
+      "exit",
+      "leave",
+      "leaving",
+      "linked",
+      "rumour",
+      "rumor",
+      "agreed",
+      "agrees",
+      "joins",
+      "move",
+      "wants to sell",
+      "wants to leave"
+    ],
+    "priority": 1.4
   },
   {
     "name": "Transfermarkt",
     "url": "https://www.transfermarkt.co.uk/rss/news",
     "language": "en",
-    "source_type": "media",
-    "region": "Трансферы и клубы",
-    "priority": 1
+    "source_type": "transfer_media",
+    "allowed_domains": [
+      "transfermarkt.co.uk"
+    ],
+    "include_keywords": [
+      "transfer",
+      "transfers",
+      "sign",
+      "signs",
+      "signed",
+      "signing",
+      "loan",
+      "bid",
+      "offer",
+      "interest",
+      "target",
+      "deal",
+      "contract",
+      "release clause",
+      "departure",
+      "exit",
+      "leave",
+      "leaving",
+      "linked",
+      "rumour",
+      "rumor",
+      "agreed",
+      "agrees",
+      "joins",
+      "move",
+      "wants to sell",
+      "wants to leave"
+    ],
+    "priority": 1.05
   },
   {
-    "name": "Football Italia",
-    "url": "https://football-italia.net/feed/",
+    "name": "Sky Sports — трансферы",
+    "url": "https://www.skysports.com/rss/11095",
     "language": "en",
-    "source_type": "media",
-    "region": "Италия",
+    "source_type": "transfer_media",
+    "allowed_domains": [
+      "skysports.com"
+    ],
+    "include_keywords": [
+      "transfer",
+      "transfers",
+      "sign",
+      "signs",
+      "signed",
+      "signing",
+      "loan",
+      "bid",
+      "offer",
+      "interest",
+      "target",
+      "deal",
+      "contract",
+      "release clause",
+      "departure",
+      "exit",
+      "leave",
+      "leaving",
+      "linked",
+      "rumour",
+      "rumor",
+      "agreed",
+      "agrees",
+      "joins",
+      "move",
+      "wants to sell",
+      "wants to leave"
+    ],
     "priority": 1
-  },
-  {
-    "name": "The Hindu — Football",
-    "url": "https://www.thehindu.com/sport/football/feeder/default.rss",
-    "language": "en",
-    "source_type": "media",
-    "region": "Азия и мировой футбол",
-    "priority": 0.9
   }
 ]
