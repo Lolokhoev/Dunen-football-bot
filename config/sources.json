@@ -74,6 +74,37 @@
     "priority": 1.4
   },
   {
+    "name": "Фабрицио Романо — Telegram",
+    "url": "https://t.me/s/FabrizioRomanoTG",
+    "fetcher": "telegram_public",
+    "language": "en",
+    "source_type": "transfer_insider",
+    "reporter_label": "Фабрицио Романо",
+    "include_keywords": [
+      "here we go",
+      "transfer",
+      "transfers",
+      "deal",
+      "agreement",
+      "agreed",
+      "sign",
+      "signed",
+      "loan",
+      "bid",
+      "offer",
+      "interest",
+      "wants to leave",
+      "set to join",
+      "joins",
+      "rumour",
+      "rumor",
+      "contract",
+      "departure",
+      "medical"
+    ],
+    "priority": 1.35
+  },
+  {
     "name": "Transfermarkt",
     "url": "https://www.transfermarkt.co.uk/rss/news",
     "language": "en",
