@@ -145,5 +145,43 @@
     "image_credit": "SPORT1",
     "priority": 1.1,
     "bayern_only": true
+  },
+  {
+    "name": "Florian Plettenberg — Bayern и трансферы",
+    "url": "https://news.google.com/rss/search?q=site%3Ax.com%2FPlettigoal+%28Bayern+OR+FCBayern%29&hl=de&gl=DE&ceid=DE%3Ade",
+    "language": "de",
+    "source_type": "transfer_insider",
+    "reporter_label": "Флориан Плеттенберг",
+    "allowed_domains": [
+      "x.com",
+      "twitter.com"
+    ],
+    "image_allowed_domains": [
+      "pbs.twimg.com",
+      "x.com",
+      "twitter.com"
+    ],
+    "image_credit": "Florian Plettenberg / @Plettigoal",
+    "priority": 1.45,
+    "bayern_only": true
+  },
+  {
+    "name": "Christian Falk — Bayern и трансферы",
+    "url": "https://news.google.com/rss/search?q=site%3Ax.com%2Fcfbayern+%28Bayern+OR+FCBayern%29&hl=de&gl=DE&ceid=DE%3Ade",
+    "language": "de",
+    "source_type": "transfer_insider",
+    "reporter_label": "Кристиан Фальк",
+    "allowed_domains": [
+      "x.com",
+      "twitter.com"
+    ],
+    "image_allowed_domains": [
+      "pbs.twimg.com",
+      "x.com",
+      "twitter.com"
+    ],
+    "image_credit": "Christian Falk / @cfbayern",
+    "priority": 1.4,
+    "bayern_only": true
   }
 ]
