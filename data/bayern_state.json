@@ -290,7 +290,7 @@
   "cached_lineups": {},
   "news_posts_today": 5,
   "translation_chars": 2585,
-  "highlightly_requests": 19,
+  "highlightly_requests": 20,
   "news_date": "2026-12-20",
   "translation_date": "2026-12-20",
   "highlightly_date": "2026-12-20",
@@ -336,7 +336,7 @@
   ],
   "active_bayern_fixture_id": "1340544491",
   "match_detail_poll_at_by_fixture": {
-    "1340544491": "2026-12-19T23:28:40.854075+00:00"
+    "1340544491": "2026-12-20T22:15:28.451102+00:00"
   },
   "lineup_poll_at_by_fixture": {},
   "channel_branding_version": 2,
