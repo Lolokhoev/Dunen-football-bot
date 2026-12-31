@@ -976,14 +976,14 @@
   "seen_lineup_fixture_ids": [],
   "cached_lineups": {},
   "news_posts_today": 3,
-  "translation_chars": 2924,
-  "highlightly_requests": 6,
+  "translation_chars": 0,
+  "highlightly_requests": 12,
   "news_date": "2026-12-31",
-  "translation_date": "2026-12-30",
+  "translation_date": "2026-12-31",
   "highlightly_date": "2026-12-31",
   "last_news_published_at": "2026-12-30T23:40:20.794300+00:00",
   "channel_branding_applied": true,
-  "last_match_list_poll_at": "2026-12-30T23:40:21.298377+00:00",
+  "last_match_list_poll_at": "2026-12-31T12:01:06.093537+00:00",
   "last_match_detail_poll_at": "",
   "cached_bayern_fixtures": [
     {
